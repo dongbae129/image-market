@@ -348,6 +348,111 @@ const processUploadMessage = async (payload) => {
   await deleteS3Keys(tempKeysToDelete);
 };
 
+const profileIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+const profileCleanupKeys = (payload) => {
+  const keys = payload.profileKeys ?? [];
+  if (!Array.isArray(keys) || keys.some((key) => {
+    if (typeof key !== 'string') return true;
+    const id = /^profile\/256x\/([^/]+)\.webp$/.exec(key)?.[1];
+    return !id || !profileIdPattern.test(id);
+  })) throw new Error('Invalid profile cleanup keys');
+  return keys;
+};
+
+const readProfileJob = async (jobId) => {
+  if (typeof jobId !== 'string' || !profileIdPattern.test(jobId))
+    throw new Error('Invalid profile job ID');
+  const { data, error } = await supabase
+    .from('UserAvatarJob')
+    .select('id,userId,status,tempKey,outputKey,previousKey')
+    .eq('id', jobId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+  if (!['jpg', 'png', 'webp', 'avif'].some((ext) =>
+    data.tempKey === `temp/profile-${jobId}.${ext}`
+  ) || data.outputKey !== `profile/256x/${jobId}.webp`)
+    throw new Error('Invalid profile job storage keys');
+  if (data.previousKey) profileCleanupKeys({ profileKeys: [data.previousKey] });
+  return data;
+};
+
+const finishProfileJob = async (jobId, imageUrl, failure = null) => {
+  const { data, error } = await supabase.rpc('finish_user_avatar_job', {
+    p_job_id: jobId,
+    p_image_url: imageUrl,
+    p_error: failure
+  });
+  if (error) throw error;
+  return data;
+};
+
+const cleanupProfileJob = async (job, status) => {
+  if (status === 'COMPLETED') {
+    const { data, error } = await supabase
+      .from('User').select('profileImageKey').eq('id', job.userId).maybeSingle();
+    if (error) throw error;
+    await deleteS3Keys([
+      job.tempKey,
+      ...(job.previousKey ? [job.previousKey] : []),
+      ...(data?.profileImageKey === job.outputKey ? [] : [job.outputKey])
+    ]);
+  } else if (['FAILED', 'CANCELLED', 'MISSING'].includes(status)) {
+    await deleteS3Keys([job.tempKey, job.outputKey]);
+  } else {
+    return;
+  }
+  const { error } = await supabase
+    .from('StorageCleanupJob')
+    .update({ status: 'COMPLETED', lastError: null, updatedAt: new Date().toISOString() })
+    .eq('id', 'avatar-' + job.id);
+  if (error) throw error;
+};
+
+const processProfileImage = async ({ jobId }) => {
+  const job = await readProfileJob(jobId);
+  if (!job) return;
+  if (!['PENDING', 'QUEUED'].includes(job.status)) {
+    await cleanupProfileJob(job, job.status);
+    return;
+  }
+
+  const response = await s3.send(
+    new GetObjectCommand({ Bucket: BUCKET_NAME, Key: job.tempKey })
+  );
+  if (!response.ContentLength || response.ContentLength > 1024 * 1024)
+    throw new Error('Profile image exceeds upload limits');
+  const input = sharp(await streamToBuffer(response.Body), {
+    failOn: 'error',
+    limitInputPixels: 25_000_000
+  });
+  const metadata = await input.metadata();
+  const isAvif = metadata.format === 'heif' && metadata.compression === 'av1';
+  if ((!SUPPORTED_FORMATS.has(metadata.format) && !isAvif) ||
+      (metadata.pages ?? 1) > 1)
+    throw new Error('Unsupported profile image format');
+  const body = await input.rotate()
+    .resize(256, 256, { fit: 'cover', position: 'centre' })
+    .webp({ quality: 82 })
+    .toBuffer();
+  try {
+    await s3.send(new PutObjectCommand({
+      Bucket: BUCKET_NAME,
+      Key: job.outputKey,
+      IfNoneMatch: '*',
+      Body: body,
+      ContentType: 'image/webp',
+      CacheControl: 'public, max-age=300'
+    }));
+  } catch (error) {
+    if (error.$metadata?.httpStatusCode !== 412) throw error;
+  }
+  const cdn = process.env.PROFILE_IMAGE_CDN_URL || 'https://d18ktmttqdka9f.cloudfront.net';
+  const status = await finishProfileJob(job.id, new URL('/' + job.outputKey, cdn).href);
+  await cleanupProfileJob(job, status);
+};
+
 const handleDeleteAssets = async (payload) => {
   if (
     !payload.jobId ||
@@ -371,6 +476,7 @@ const handleDeleteAssets = async (payload) => {
   const keys = [
     ...payload.baseKeys.flatMap(expandBaseImageKeys),
     ...payload.temporaryKeys,
+    ...profileCleanupKeys(payload)
   ];
   await deleteS3Keys(keys);
 
@@ -446,6 +552,10 @@ export const handler = async (event) => {
   for (const record of event.Records ?? []) {
     try {
       const payload = JSON.parse(record.body);
+      if (payload.operation === 'PROCESS_PROFILE_IMAGE') {
+        await processProfileImage(payload);
+        continue;
+      }
       if (payload.operation === 'DELETE_ASSETS') {
         await handleDeleteAssets(payload);
         continue;

@@ -7,6 +7,7 @@ export class ProductPurchaseError extends Error {
   constructor(
     public readonly code:
       | 'PRODUCT_UNAVAILABLE'
+      | 'SELLER_DELETION_PENDING'
       | 'INSUFFICIENT_BALANCE'
       | 'IDEMPOTENCY_CONFLICT',
     message: string
@@ -39,7 +40,16 @@ export async function getProductPurchaseInfo({
         saleStatus: 'ACTIVE'
       }
     },
-    select: { id: true }
+    select: {
+      id: true,
+      product: {
+        select: {
+          user: {
+            select: { deletionStatus: true, delete: true, deletedAt: true }
+          }
+        }
+      }
+    }
   });
 
   if (!version) {
@@ -48,13 +58,24 @@ export async function getProductPurchaseInfo({
       '현재 구매할 수 없는 Pro 상품입니다.'
     );
   }
-
   const entitlement = await client.productEntitlement.findUnique({
     where: {
       userId_productVersionId: { userId, productVersionId }
     },
     select: { id: true }
   });
+
+  if (
+    !entitlement &&
+    (version.product.user.delete ||
+      version.product.user.deletionStatus !== 'ACTIVE' ||
+      version.product.user.deletedAt)
+  ) {
+    throw new ProductPurchaseError(
+      'SELLER_DELETION_PENDING',
+      '탈퇴 신청 계정의 상품은 구매할 수 없습니다.'
+    );
+  }
 
   return { coinCost: 10, couponCost: 1, owned: Boolean(entitlement) };
 }
@@ -110,7 +131,9 @@ export async function purchaseProductVersion({
         },
         select: {
           id: true,
-          product: { select: { title: true } }
+          product: {
+            select: { title: true, userId: true }
+          }
         }
       });
       if (!version) {
@@ -119,12 +142,40 @@ export async function purchaseProductVersion({
           '현재 구매할 수 없는 Pro 상품입니다.'
         );
       }
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${version.product.userId} FOR UPDATE`;
+      const seller = await tx.user.findUnique({
+        where: { id: version.product.userId },
+        select: { deletionStatus: true, delete: true, deletedAt: true }
+      });
+      if (
+        !seller ||
+        seller.delete ||
+        seller.deletionStatus !== 'ACTIVE' ||
+        seller.deletedAt
+      ) {
+        throw new ProductPurchaseError(
+          'SELLER_DELETION_PENDING',
+          '탈퇴 신청 계정의 상품은 구매할 수 없습니다.'
+        );
+      }
 
       const debit = await tx.user.updateMany({
         where:
           paymentType === 'COIN'
-            ? { id: userId, coin: { gte: amountPaid } }
-            : { id: userId, bonusCoupon: { gte: amountPaid } },
+            ? {
+                id: userId,
+                delete: false,
+                deletionStatus: 'ACTIVE',
+                deletedAt: null,
+                coin: { gte: amountPaid }
+              }
+            : {
+                id: userId,
+                delete: false,
+                deletionStatus: 'ACTIVE',
+                deletedAt: null,
+                bonusCoupon: { gte: amountPaid }
+              },
         data:
           paymentType === 'COIN'
             ? { coin: { decrement: amountPaid } }

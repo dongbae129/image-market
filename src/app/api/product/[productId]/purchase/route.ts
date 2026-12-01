@@ -28,9 +28,11 @@ const errorResponse = (error: unknown) => {
     const status =
       error.code === 'INSUFFICIENT_BALANCE'
         ? 402
-        : error.code === 'PRODUCT_UNAVAILABLE'
-          ? 404
-          : 409;
+        : error.code === 'SELLER_DELETION_PENDING'
+          ? 409
+          : error.code === 'PRODUCT_UNAVAILABLE'
+            ? 404
+            : 409;
     return NextResponse.json(
       { ok: false, code: error.code, message: error.message },
       { status }
@@ -44,7 +46,7 @@ const errorResponse = (error: unknown) => {
 };
 
 export async function GET(request: NextRequest, { params }: Props) {
-  const auth = checkAuth();
+  const auth = await checkAuth();
   if (auth.checkError || !auth.userId) {
     return NextResponse.json(
       { ok: false, message: '로그인이 필요합니다.' },
@@ -75,7 +77,7 @@ export async function GET(request: NextRequest, { params }: Props) {
 }
 
 export async function POST(request: NextRequest, { params }: Props) {
-  const auth = checkAuth();
+  const auth = await checkAuth();
   if (auth.checkError || !auth.userId) {
     return NextResponse.json(
       { ok: false, message: '로그인이 필요합니다.' },

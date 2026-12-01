@@ -8,6 +8,7 @@ import {
   sendRefreshToken,
   createRefreshToken
 } from '@libs/server/auth';
+import { createDeletionLoginChallenge } from '@libs/server/userDeletion';
 const Login = async (
   req: NextApiRequest,
   res: NextApiResponse<ResponseType>
@@ -44,7 +45,27 @@ const Login = async (
         ok: false,
         message: 'invalid id or wrong password'
       });
-    } else if (User?.delete) {
+    } else if (
+      User?.deletionStatus === 'PENDING' &&
+      User.deletionRequestedAt &&
+      !User.deletedAt
+    ) {
+      const comparepassw = await bcrypt.compare(password, user.password);
+      if (!comparepassw)
+        return res
+          .status(401)
+          .json({ ok: false, message: 'invalid id or wrong password' });
+      return res.status(423).json({
+        ok: false,
+        pendingDeletion: true,
+        challengeToken: createDeletionLoginChallenge(User.id, User.deletionRequestedAt),
+        deletionScheduledAt: User.deletionScheduledAt
+      });
+    } else if (
+      User?.delete ||
+      User?.deletionStatus !== 'ACTIVE' ||
+      User?.deletedAt
+    ) {
       return res.status(403).json({
         ok: false,
         message: 'Forbidden user'

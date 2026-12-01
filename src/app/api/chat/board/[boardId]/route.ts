@@ -50,7 +50,8 @@ export const GET = async (req: NextRequest, { params }: Props) => {
         user: {
           select: {
             name: true,
-            image: true
+            image: true,
+            deletionStatus: true
           }
         }
       },
@@ -60,7 +61,12 @@ export const GET = async (req: NextRequest, { params }: Props) => {
     });
     return NextResponse.json({
       ok: true,
-      comments
+      comments: comments.map((comment) =>
+        comment.user.deletionStatus === 'COMPLETED' ||
+        comment.user.deletionStatus === 'FINALIZING'
+          ? { ...comment, user: { name: '[deleted] 사용자', image: null } }
+          : comment
+      )
     });
   } catch (error) {
     console.error(error, 'chat/boardId Post');
@@ -90,7 +96,7 @@ export const POST = async (req: NextRequest, { params }: Props) => {
       message: 'need to any chat'
     });
 
-  const auth = checkAuth();
+  const auth = await checkAuth();
   if (auth.checkError)
     return NextResponse.json(
       {

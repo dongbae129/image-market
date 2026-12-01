@@ -2,6 +2,7 @@ import { ResponseType } from '@libs/server/utils';
 import { NextApiRequest, NextApiResponse } from 'next';
 import client from '@libs/server/client';
 import bcrypt from 'bcrypt';
+import { getLoginIdDigest } from '@libs/server/userDeletion';
 const Signup = async (
   req: NextApiRequest,
   res: NextApiResponse<ResponseType>
@@ -14,13 +15,24 @@ const Signup = async (
         message: 'input the signup-information'
       });
     }
+    let reserved;
+    try {
+      reserved = await client.userLoginIdReservation.findUnique({
+        where: { digest: getLoginIdDigest(userId) }
+      });
+    } catch {
+      return res.status(503).json({
+        ok: false,
+        message: '계정 식별 보호 설정이 완료될 때까지 가입할 수 없습니다.'
+      });
+    }
     const userExist = await client.localUser.findFirst({
       where: {
         memId: userId,
         email
       }
     });
-    if (userExist) {
+    if (userExist || reserved) {
       return res.status(409).json({
         ok: false,
         error: 'existe duplicated userId or email'

@@ -32,10 +32,10 @@ export const GET = async (req: NextRequest, { params }: Props) => {
       include: {
         user: {
           select: {
-            email: true,
             name: true,
             id: true,
-            image: true
+            image: true,
+            deletionStatus: true
           }
         },
         productHit: {
@@ -104,7 +104,7 @@ export const POST = async (_req: NextRequest, { params }: Props) => {
 };
 
 export const DELETE = async (_req: NextRequest, { params }: Props) => {
-  const auth = checkAuth();
+  const auth = await checkAuth();
   if (auth.checkError || !auth.userId) {
     return NextResponse.json(
       { ok: false, message: '로그인이 필요합니다.' },

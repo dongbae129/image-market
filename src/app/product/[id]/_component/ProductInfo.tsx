@@ -11,7 +11,12 @@ import { getProduct } from '@app/product/[id]/_lib/getProduct';
 import sanitizeHtml from 'sanitize-html';
 import { privateApi } from '@libs/client/axiosIntercepotr';
 export interface UserHashtagHit {
-  user: { id: number; email: string; name: string; image?: string | null };
+  user: {
+    id: number;
+    name: string | null;
+    image?: string | null;
+    deletionStatus?: string;
+  };
   hashtag: HashTag;
   productHit: ProductHit;
 }
@@ -83,6 +88,12 @@ function ProductInfo({ productId, data: initialData }: ProductInfoProps) {
               </div>
             )}
           </div>
+          {product.user.deletionStatus === 'PENDING' && (
+            <p className="my-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              판매자가 탈퇴를 신청했습니다. 이 계정의 상품은 현재 구매할 수
+              없습니다.
+            </p>
+          )}
           <h1>{product.title}</h1>
           <div
             className="product-description"

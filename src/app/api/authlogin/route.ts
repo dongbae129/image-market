@@ -3,6 +3,8 @@ import bcrypt from 'bcrypt';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { generateAndSaveTokens } from '@app/api/_lib/tokenService';
+import { createDeletionLoginChallenge } from '@libs/server/userDeletion';
+import { setDeletionDecisionCookie } from '@app/api/_lib/deletionDecisionCookie';
 
 export const POST = async (req: NextRequest) => {
   const body = await req.json();
@@ -23,6 +25,7 @@ export const POST = async (req: NextRequest) => {
         memId: userId
       }
     });
+    console.log(localUser, 'localUser');
     if (!localUser) {
       return NextResponse.json(
         {
@@ -38,6 +41,7 @@ export const POST = async (req: NextRequest) => {
         id: localUser.userId
       }
     });
+    console.log(mainUser, 'mainUser');
 
     if (!mainUser) {
       return NextResponse.json(
@@ -48,7 +52,43 @@ export const POST = async (req: NextRequest) => {
           status: 401
         }
       );
-    } else if (mainUser?.delete) {
+    } else if (
+      mainUser?.deletionStatus === 'PENDING' &&
+      mainUser.deletionRequestedAt &&
+      !mainUser.deletedAt
+    ) {
+      const comparepassw = await bcrypt.compare(password, localUser.password);
+      if (!comparepassw) {
+        return NextResponse.json(
+          { message: 'invalid id or wrong password' },
+          { status: 401 }
+        );
+      }
+      const finalConfirmation = Boolean(
+        mainUser.deletionScheduledAt &&
+          mainUser.deletionScheduledAt <= new Date()
+      );
+      const response = NextResponse.json(
+        {
+          pendingDeletion: true,
+          deletionRequestedAt: mainUser.deletionRequestedAt,
+          deletionScheduledAt: mainUser.deletionScheduledAt,
+          deletionExpired: finalConfirmation,
+          message: finalConfirmation
+            ? '탈퇴 유예기간이 끝났습니다. 최종 탈퇴 여부를 선택해주세요.'
+            : '탈퇴 신청된 계정입니다. 취소 여부만 선택할 수 있습니다.'
+        },
+        { status: 423 }
+      );
+      return setDeletionDecisionCookie(
+        response,
+        createDeletionLoginChallenge(mainUser.id, mainUser.deletionRequestedAt)
+      );
+    } else if (
+      mainUser?.delete ||
+      mainUser?.deletionStatus !== 'ACTIVE' ||
+      mainUser?.deletedAt
+    ) {
       return NextResponse.json(
         {
           message: 'already deleted user'
@@ -83,7 +123,7 @@ export const POST = async (req: NextRequest) => {
       );
     }
   } catch (error) {
-    console.error(error);
+    console.error(error, 'ERRERR');
     return NextResponse.json(
       {
         message: 'login server error'

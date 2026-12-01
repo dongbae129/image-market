@@ -3,18 +3,13 @@ import client from '@libs/server/client';
 // import { ResponseType } from '@libs/server/utils';
 // // import { NextApiRequest, NextApiResponse } from 'next';
 import bcrypt from 'bcrypt';
-import {
-  createAccessToken,
-  sendRefreshToken,
-  createRefreshToken,
-  sendAccesToken
-} from '@libs/server/auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { generateAndSaveTokens } from '@app/api/_lib/tokenService';
 import { setAuthCookies } from '@app/api/_lib/authCookies';
+import { createDeletionLoginChallenge } from '@libs/server/userDeletion';
+import { setDeletionDecisionCookie } from '@app/api/_lib/deletionDecisionCookie';
 
-export const GET = async (req, { params }) => {
-  console.log(params, 'pppp');
+export const GET = async (_req: NextRequest) => {
   return NextResponse.json(
     {
       message: 'TEST get'
@@ -56,7 +51,34 @@ export const POST = async (req: NextRequest) => {
         status: 401
       }
     );
-  } else if (User?.delete) {
+  } else if (
+    User?.deletionStatus === 'PENDING' &&
+    User.deletionRequestedAt &&
+    !User.deletedAt
+  ) {
+    if (!(await bcrypt.compare(password, user.password)))
+      return NextResponse.json(
+        { message: 'invalid id or wrong password' },
+        { status: 401 }
+      );
+    const response = NextResponse.json(
+      {
+        pendingDeletion: true,
+        deletionRequestedAt: User.deletionRequestedAt,
+        deletionScheduledAt: User.deletionScheduledAt,
+        message: '탈퇴 신청된 계정입니다.'
+      },
+      { status: 423 }
+    );
+    return setDeletionDecisionCookie(
+      response,
+      createDeletionLoginChallenge(User.id, User.deletionRequestedAt)
+    );
+  } else if (
+    User?.delete ||
+    User?.deletionStatus !== 'ACTIVE' ||
+    User?.deletedAt
+  ) {
     return NextResponse.json(
       {
         ok: false,

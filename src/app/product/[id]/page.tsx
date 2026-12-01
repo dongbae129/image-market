@@ -12,9 +12,9 @@ import './product-detail.css';
 export interface UserHashtagHit {
   user: {
     id: number;
-    email: string;
-    name: string;
+    name: string | null;
     image?: string | null;
+    deletionStatus?: string;
   };
   hashtag: HashTag;
   productHit: ProductHit;

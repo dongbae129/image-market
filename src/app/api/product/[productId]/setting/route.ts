@@ -17,7 +17,7 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: { productId: string } }
 ) {
-  const auth = checkAuth();
+  const auth = await checkAuth();
   if (auth.checkError || !auth.userId) {
     return NextResponse.json(
       { ok: false, message: '로그인이 필요합니다.' },

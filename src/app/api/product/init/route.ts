@@ -2,12 +2,20 @@ import { S3Client } from '@aws-sdk/client-s3';
 import { v4 as uuIdV4 } from 'uuid';
 import { createPresignedPost } from '@aws-sdk/s3-presigned-post';
 import { NextRequest, NextResponse } from 'next/server';
+import { checkAuth } from '@libs/server/auth';
 
 // type FileInfosProps = {
 //   name: string;
 //   ext: string;
 // };
 export const POST = async (req: NextRequest) => {
+  const auth = await checkAuth();
+  if (auth.checkError || !auth.userId) {
+    return NextResponse.json(
+      { ok: false, message: '로그인이 필요합니다.' },
+      { status: 401 }
+    );
+  }
   // const bucketName = process.env.AWS_S3_BUCKET_NAME!;
   const { fileInfos } = await req.json();
 

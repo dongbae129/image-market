@@ -97,8 +97,12 @@ export const imgDelete = (url: string) => {
 interface LogedInType extends NextApiRequest {
   auth: checkAuthResponse;
 }
-export const isLogedIn = (req: LogedInType, res: any, next: () => void) => {
-  const auth = checkAuth(req, res, 0);
+export const isLogedIn = async (
+  req: LogedInType,
+  res: any,
+  next: () => void
+) => {
+  const auth = await checkAuth();
 
   console.log(auth, 'Auth');
   if (auth?.checkError) {
@@ -108,7 +112,7 @@ export const isLogedIn = (req: LogedInType, res: any, next: () => void) => {
       auth
     });
   } else {
-    req.auth = auth;
+    req.auth = { re: false, ac: false, ...auth };
     next();
   }
 };

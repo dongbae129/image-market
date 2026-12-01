@@ -52,9 +52,9 @@ export const GET = async (req: NextRequest, { params }: Props) => {
           user: {
             select: {
               id: true,
-              email: true,
               name: true,
-              image: true
+              image: true,
+              deletionStatus: true
             }
           },
           images: {
@@ -70,7 +70,8 @@ export const GET = async (req: NextRequest, { params }: Props) => {
               user: {
                 select: {
                   name: true,
-                  image: true
+                  image: true,
+                  deletionStatus: true
                 }
               }
             }
@@ -89,6 +90,26 @@ export const GET = async (req: NextRequest, { params }: Props) => {
         { ok: false, message: 'Board not found' },
         { status: 404 }
       );
+    if (
+      board.user.deletionStatus === 'COMPLETED' ||
+      board.user.deletionStatus === 'FINALIZING'
+    ) {
+      board.user.name = '[deleted] 사용자';
+      board.user.image = null;
+    }
+    board.boardChat = board.boardChat.map((comment) =>
+      comment.user.deletionStatus === 'COMPLETED' ||
+      comment.user.deletionStatus === 'FINALIZING'
+        ? {
+            ...comment,
+            user: {
+              name: '[deleted] 사용자',
+              image: null,
+              deletionStatus: comment.user.deletionStatus
+            }
+          }
+        : comment
+    );
     return NextResponse.json({
       board
     });
@@ -106,7 +127,7 @@ export const GET = async (req: NextRequest, { params }: Props) => {
   }
 };
 export const PUT = async (req: NextRequest, { params }: Props) => {
-  const auth = checkAuth();
+  const auth = await checkAuth();
   if (auth.checkError || !auth.userId) {
     return NextResponse.json(
       {
@@ -381,7 +402,7 @@ export const PUT = async (req: NextRequest, { params }: Props) => {
 export const DELETE = async (req: NextRequest, { params }: Props) => {
   const { boardId } = params;
   try {
-    const auth = checkAuth();
+    const auth = await checkAuth();
 
     if (auth?.checkError || !auth.userId)
       return NextResponse.json(

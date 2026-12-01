@@ -1,37 +1,36 @@
 import { checkAuth } from '@libs/server/auth';
-import { TokenPayload } from '@libs/server/utils';
-import { decode } from 'jsonwebtoken';
+import client from '@libs/server/client';
 import type { NextApiRequest, NextApiResponse } from 'next';
 import bcrypt from 'bcrypt';
 const UserSecurity = async (req: NextApiRequest, res: NextApiResponse) => {
   if (req.method === 'POST') {
     try {
-      const auth = checkAuth(req, res, 0);
-      if (!auth?.re || !req.query.userId) {
+      const auth = await checkAuth();
+      const requestedUserId = Number(req.query.userId);
+      if (
+        auth.checkError ||
+        !auth.userId ||
+        !Number.isSafeInteger(requestedUserId)
+      ) {
         return res.json({
           ok: false,
           message: 'need to login'
         });
       }
 
-      const decoded = decode(auth.accessToken) as TokenPayload;
-      if (decoded.type !== 1) {
+      const authenticatedUserId = Number(auth.userId);
+      if (authenticatedUserId !== requestedUserId) {
+        return res.status(403).json({ ok: false, message: 'forbidden' });
+      }
+      const user = await client.localUser.findUnique({
+        where: { userId: authenticatedUserId }
+      });
+      if (!user) {
         return res.status(400).json({
           ok: false,
           message: "Social users can't change their password"
         });
       }
-      if (decoded.id !== +req.query.userId) {
-        return res.status(400).json({
-          ok: false,
-          message: 'invalid id'
-        });
-      }
-      const user = await client?.localUser.findUnique({
-        where: {
-          userId: decoded.id
-        }
-      });
       if (!user)
         return res.json({
           ok: false,
@@ -49,9 +48,9 @@ const UserSecurity = async (req: NextApiRequest, res: NextApiResponse) => {
           });
         }
         const hashedPassword = await bcrypt.hash(req.body.password, 10);
-        await client?.localUser.update({
+        await client.localUser.update({
           where: {
-            userId: decoded.id
+            userId: authenticatedUserId
           },
           data: {
             password: hashedPassword

@@ -42,8 +42,6 @@ function BoardUserInfo({ boardId }: Props) {
             <img src="/localimages/emptyuser2.png" alt="avt" />
           </div>
           <div className="userinfo">
-            <span>{boardDetail?.board?.user?.email}</span>
-            <br />
             <span>{boardDetail?.board?.user?.name}</span>
           </div>
         </div>

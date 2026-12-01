@@ -39,9 +39,22 @@ export async function middleware(request: NextRequest) {
   // const isProtectedPath = request.nextUrl.pathname.startsWith('/profile');
   if (
     hasToekn &&
-    (pathname.startsWith('/signin') || pathname.startsWith('signup'))
+    (pathname.startsWith('/signin') || pathname.startsWith('/signup'))
   ) {
-    return NextResponse.redirect(new URL('/', request.url));
+    const stateResponse = await fetch(
+      new URL('/api/auth/session-state', request.url),
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accessToken, refreshToken })
+      }
+    );
+    if (stateResponse.ok)
+      return NextResponse.redirect(new URL('/', request.url));
+    const response = NextResponse.next();
+    response.cookies.delete('accessToken');
+    response.cookies.delete('refreshToken');
+    return response;
   }
 
   // 1. 토큰이 아예 없으면 로그인 페이지로 리다이렉트
@@ -52,15 +65,11 @@ export async function middleware(request: NextRequest) {
   // 2. AccessToken 만료 & RefreshToken은 존재할 때 (선제적 재발급)
   // if (isProtectedPath && !accessToken && refreshToken) {
   if (!accessToken && refreshToken) {
-    // 미들웨어에서는 Express 백엔드 서버로 직접 다녀오는 것이 구조상 빠릅니다.
-    const res = await fetch(
-      `${process.env.EXPRESS_BACKEND_URL}/api/user/restore`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken })
-      }
-    );
+    const res = await fetch(new URL('/api/user/restore', request.url), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken })
+    });
     console.log(request.nextUrl.pathname, 'mm22');
 
     if (res.ok) {

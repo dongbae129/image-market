@@ -51,8 +51,7 @@ export const GET = async (req: NextRequest) => {
           select: {
             id: true,
             image: true,
-            name: true,
-            email: true
+            name: true
           }
         }
       }
@@ -72,7 +71,7 @@ export const GET = async (req: NextRequest) => {
   }
 };
 export const POST = async (req: NextRequest) => {
-  const auth = checkAuth();
+  const auth = await checkAuth();
   if (auth.checkError || !auth.userId) {
     return NextResponse.json(
       {

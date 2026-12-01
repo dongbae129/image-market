@@ -89,7 +89,7 @@ export const POST = async (req: NextRequest) => {
   try {
     const body = await req.json();
 
-    const auth = checkAuth();
+    const auth = await checkAuth();
 
     if (auth?.checkError) {
       return NextResponse.json(

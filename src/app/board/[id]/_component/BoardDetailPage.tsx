@@ -53,9 +53,10 @@ type BoardDetailResponse = {
     user: {
       id: number;
       name: string | null;
-      email: string;
       image: string | null;
+      deletionStatus?: string;
     };
+    boardChat: [];
     boardHit: { hit: number } | null;
     boardTag: { hashtag: string } | null;
     images: BoardImage[];
@@ -227,8 +228,10 @@ export default function BoardDetailPage({ boardId }: Props) {
         ? null
         : (index + direction + images.length) % images.length
     );
-  const authorName = board.user.name || board.user.email;
-  const boardUserTrue = currentUser?.user?.id === board.userId;
+  const authorName = board.user.name || '사용자';
+  const boardUserTrue =
+    currentUser?.user?.id === board.userId ||
+    board.user.deletionStatus === 'COMPLETED';
   return (
     <main className="min-h-screen bg-[#f7f8fa] pb-20 text-slate-800">
       <div className="mx-auto w-full max-w-[1200px] px-4 py-6 sm:px-6 lg:px-0">
@@ -248,8 +251,12 @@ export default function BoardDetailPage({ boardId }: Props) {
                 {board.title}
               </h1>
               <div className="mt-5 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
-                <span className={`${avatarClass} h-7 w-7 text-[10px]`}>
-                  {authorName.slice(0, 1)}
+                <span className={`${avatarClass} h-7 w-7 overflow-hidden text-[10px]`}>
+                  {board.user.image ? (
+                    <img src={board.user.image} alt="" className="h-full w-full object-cover" />
+                  ) : (
+                    authorName.slice(0, 1)
+                  )}
                 </span>
                 <span className="font-bold text-slate-700">{authorName}</span>
                 <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[8px] font-bold text-slate-500">
@@ -263,7 +270,7 @@ export default function BoardDetailPage({ boardId }: Props) {
                 </span>
                 <span className="text-slate-300">·</span>
                 <span className="inline-flex items-center gap-1">
-                  <MessageCircle size={12} /> {board.commentCount}
+                  <MessageCircle size={12} /> {board.boardChat.length}
                 </span>
               </div>
             </header>
@@ -391,7 +398,7 @@ export default function BoardDetailPage({ boardId }: Props) {
             <section className="mt-[42px] rounded-[18px] border border-slate-200 bg-white px-5 py-7 sm:px-[30px] sm:py-[27px]">
               <div className="mb-5 flex items-center justify-between">
                 <h2 className="text-[17px] font-extrabold text-slate-800">
-                  댓글 {board.commentCount}개
+                  댓글 {board.boardChat.length}개
                 </h2>
                 <button type="button" className="text-[10px] text-slate-400">
                   최신순⌄

@@ -1,14 +1,18 @@
-import {
-  createAccessToken,
-  createRefreshToken,
-  sendAccesToken
-} from '@libs/server/auth';
 import axios from 'axios';
-import { sendRefreshToken } from '@libs/server/auth';
+import { sign } from 'jsonwebtoken';
+import { isActiveAccount } from '@libs/server/userAccount';
 import client from '@libs/server/client';
 import { NextRequest, NextResponse } from 'next/server';
+import { setDeletionDecisionCookie } from '@app/api/_lib/deletionDecisionCookie';
 import { generateAndSaveTokens } from '@app/api/_lib/tokenService';
 import { setAuthCookies } from '@app/api/_lib/authCookies';
+import {
+  createDeletionLoginChallenge,
+  createDeletionReauthProof,
+  createEmailReauthProof,
+  readDeletionReauthState,
+  readEmailReauthState
+} from '@libs/server/userDeletion';
 export interface kakaoUserInfoResponse {
   id: number;
   connected_at: string;
@@ -27,6 +31,7 @@ export const POST = async (req: NextRequest) => {
   const searchParams = req.nextUrl.searchParams;
 
   const code = searchParams.get('code');
+  const oauthState = searchParams.get('state');
 
   const grant_type = 'authorization_code';
   const client_id = process.env.NEXT_PUBLIC_KAKAO_CLIENT_ID;
@@ -58,110 +63,189 @@ export const POST = async (req: NextRequest) => {
       });
     console.log(userInfo, 'userInfokakao');
 
-    let jwtAccessToken;
-    let jwtRefreshToken;
-    // const jwtAccessToken = createAccessToken(userInfo.id, -1);
-    // const jwtRefreshToken = createRefreshToken(userInfo.id, -1);
+    if (oauthState) {
+      let expectedUserId: number;
+      let reauthPurpose: 'deletion' | 'email';
+      try {
+        expectedUserId = readDeletionReauthState(oauthState);
+        reauthPurpose = 'deletion';
+      } catch {
+        try {
+          expectedUserId = readEmailReauthState(oauthState);
+          reauthPurpose = 'email';
+        } catch {
+          return NextResponse.json(
+            {
+              ok: false,
+              message: '카카오 재인증 요청이 만료되었거나 올바르지 않습니다.'
+            },
+            { status: 401 }
+          );
+        }
+      }
+      const linked = await client.socialUser.findUnique({
+        where: { userId: expectedUserId },
+        select: { socialId: true, type: true }
+      });
+      if (
+        !linked ||
+        linked.type !== 'kakao' ||
+        linked.socialId !== userInfo.id.toString()
+      ) {
+        return NextResponse.json(
+          { ok: false, message: '연결된 카카오 계정과 일치하지 않습니다.' },
+          { status: 403 }
+        );
+      }
+      return reauthPurpose === 'deletion'
+        ? NextResponse.json({
+            ok: true,
+            deletionReauthProof: createDeletionReauthProof(expectedUserId)
+          })
+        : NextResponse.json({
+            ok: true,
+            emailReauthProof: createEmailReauthProof(expectedUserId)
+          });
+    }
 
-    const exitUser = await client.user.findUnique({
-      where: {
-        email: userInfo.kakao_account.email
+    const existingSocial = await client.socialUser.findUnique({
+      where: { socialId: userInfo.id.toString() },
+      include: {
+        user: {
+          select: {
+            id: true,
+            delete: true,
+            deletionStatus: true,
+            deletedAt: true,
+            deletionScheduledAt: true,
+            deletionRequestedAt: true
+          }
+        }
       }
     });
-    if (exitUser) {
-      const { accessToken: acT, refreshToken: reT } = generateAndSaveTokens(
-        exitUser.id.toString()
+    if (
+      existingSocial?.user.deletionStatus === 'PENDING' &&
+      existingSocial.user.deletionRequestedAt &&
+      !existingSocial.user.delete &&
+      !existingSocial.user.deletedAt
+    ) {
+      const finalConfirmation = Boolean(
+        existingSocial.user.deletionScheduledAt &&
+          existingSocial.user.deletionScheduledAt <= new Date()
       );
-      /**이거
-      jwtAccessToken = createAccessToken(exitUser.id, -1);
-      jwtRefreshToken = createRefreshToken(exitUser.id, -1);
-       */
-      const findsocialUser = await client.socialUser.findFirst({
-        where: {
-          socialId: userInfo.id.toString()
-        }
+      const response = NextResponse.json({
+        ok: false,
+        pendingDeletion: true,
+        deletionRequestedAt: existingSocial.user.deletionRequestedAt,
+        userId: existingSocial.user.id,
+        deletionScheduledAt: existingSocial.user.deletionScheduledAt,
+        deletionExpired: finalConfirmation,
+        message: finalConfirmation
+          ? '탈퇴 유예기간이 끝났습니다. 최종 탈퇴 여부를 선택해주세요.'
+          : '탈퇴 신청된 계정입니다. 취소 여부만 선택할 수 있습니다.'
       });
-      if (findsocialUser) {
-        // user가 있고 social이 있으니깐 그냥 로그인
-        // socialuser에 kakao_accesstoken 저장
-        await client.socialUser.update({
-          where: {
-            socialId: userInfo.id.toString()
-          },
-          data: {
-            accessToken: acT,
-            refreshToken: reT
-            /*이거
-            accessToken: jwtAccessToken,
-            refreshToken: jwtRefreshToken*/
-          }
-        });
-        await setAuthCookies(acT, reT);
-        /*이거
-        sendAccesToken(jwtAccessToken);
-        sendRefreshToken(jwtRefreshToken);
-        */
-        return NextResponse.json({
-          ok: true,
-          userInfo,
-          accessToken: acT
-          //이거 accessToken: jwtAccessToken
-          // 바꾸기
-          // accessToken: jwtAccessToken
-        });
-      } else {
-        // user가 있고 social이 없으니깐 local이 있는거라 해당 이메일로 연동할거냐고 물어봐야함
-
-        return NextResponse.json({
-          ok: true,
-          userId: exitUser.id,
-          message: 'have localuser and ask to need link social-login',
-          accessToken: acT,
-          //이거 accessToken: jwtAccessToken,
-          reason: 1
-        });
-      }
-    } else {
-      try {
-        // user가 없어서 user create
-        const user = await client.user.create({
-          data: {
-            email: userInfo.kakao_account.email,
-            emailActive: true,
-            image: userInfo.kakao_account.profile.thumbnail_image_url || '',
-            name: userInfo.kakao_account.profile.nickname
-          }
-        });
-        // user도 만들고 social도 만듬
-        await client.socialUser.create({
-          data: {
-            socialId: userInfo.id.toString(),
-            type: 'kakao',
-            userId: user.id
-          }
-        });
-        const { accessToken: acT, refreshToken: reT } = generateAndSaveTokens(
-          user.id.toString()
-        );
-
-        jwtRefreshToken = reT;
-        jwtAccessToken = acT;
-        await setAuthCookies(acT, reT);
-        //이거 jwtRefreshToken = createRefreshToken(user.id, -1);
-        //이거 jwtAccessToken = createAccessToken(user.id, -1);
-        //이거 sendRefreshToken(jwtRefreshToken);
-        return NextResponse.json({
-          ok: true,
-          userInfo: user,
-          accessToken: jwtAccessToken
-        });
-      } catch (error) {
-        console.error(error, 'user가 없어서 user create');
-      }
+      return setDeletionDecisionCookie(
+        response,
+        createDeletionLoginChallenge(existingSocial.user.id, existingSocial.user.deletionRequestedAt)
+      );
     }
+    if (
+      existingSocial &&
+      (existingSocial.user.delete ||
+        existingSocial.user.deletionStatus !== 'ACTIVE' ||
+        existingSocial.user.deletedAt)
+    ) {
+      return NextResponse.json(
+        { ok: false, message: '탈퇴가 완료된 계정입니다.' },
+        { status: 403 }
+      );
+    }
+    const unlinkPending = await client.userDeletionJob.findFirst({
+      where: {
+        provider: 'kakao',
+        providerUserId: userInfo.id.toString(),
+        status: { in: ['SCHEDULED', 'UNLINK_PENDING'] }
+      },
+      select: { id: true }
+    });
+    if (unlinkPending) {
+      return NextResponse.json(
+        { ok: false, message: '탈퇴 계정의 카카오 연결 해제를 처리 중입니다.' },
+        { status: 423 }
+      );
+    }
+
+    const kakaoImage = userInfo.kakao_account.profile?.thumbnail_image_url ||
+      '/localimages/default-avatar.svg';
+
+    if (existingSocial) {
+      const { accessToken, refreshToken } = generateAndSaveTokens(
+        String(existingSocial.user.id)
+      );
+      await client.$transaction([
+        client.user.updateMany({
+          where: {
+            id: existingSocial.user.id,
+            avatarSource: 'AUTO',
+            deletionStatus: 'ACTIVE',
+            deletedAt: null,
+            delete: false,
+            OR: [{ image: null }, { image: { not: kakaoImage } }]
+          },
+          data: { image: kakaoImage }
+        }),
+        client.socialUser.update({
+          where: { id: existingSocial.id },
+          data: { accessToken, refreshToken }
+        })
+      ]);
+      await setAuthCookies(accessToken, refreshToken);
+      return NextResponse.json({ ok: true, userInfo, accessToken });
+    }
+
+    const email = userInfo.kakao_account.email;
+    if (!email)
+      return NextResponse.json(
+        { ok: false, message: '카카오 계정의 이메일을 확인할 수 없습니다.' },
+        { status: 400 }
+      );
+    const localAccount = await client.user.findUnique({
+      where: { email },
+      select: {
+        id: true, delete: true, deletedAt: true, deletionStatus: true,
+        localUser: { select: { id: true } },
+        socialUser: { select: { id: true } }
+      }
+    });
+    if (localAccount) {
+      if (!isActiveAccount(localAccount) || !localAccount.localUser || localAccount.socialUser)
+        return NextResponse.json(
+          { ok: false, message: '카카오를 연결할 수 없는 계정입니다.' },
+          { status: 403 }
+        );
+      const linkProof = sign(
+        { purpose: 'kakao-profile-link', userId: localAccount.id, socialId: String(userInfo.id), kakaoImage },
+        process.env.ACCESS_TOKEN_SECRET,
+        { expiresIn: '5m' }
+      );
+      return NextResponse.json({ ok: true, reason: 1, linkProof });
+    }
+
+    const user = await client.user.create({
+      data: {
+        email,
+        emailActive: true,
+        image: kakaoImage,
+        name: userInfo.kakao_account.profile?.nickname,
+        socialUser: { create: { socialId: String(userInfo.id), type: 'kakao' } }
+      }
+    });
+    const { accessToken, refreshToken } = generateAndSaveTokens(String(user.id));
+    await setAuthCookies(accessToken, refreshToken);
+    return NextResponse.json({ ok: true, userInfo: user, accessToken });
   } catch (e: any) {
     console.log(e, 'ERR');
-    NextResponse.json(
+    return NextResponse.json(
       {
         ok: false,
         error: e.message

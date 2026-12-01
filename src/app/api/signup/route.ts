@@ -1,5 +1,6 @@
 import client from '@libs/server/client';
 import bcrypt from 'bcrypt';
+import { getLoginIdDigest } from '@libs/server/userDeletion';
 import { NextRequest, NextResponse } from 'next/server';
 
 export const POST = async (req: NextRequest) => {
@@ -12,13 +13,40 @@ export const POST = async (req: NextRequest) => {
       message: 'input the signup-information'
     });
   }
+  if (
+    typeof userId !== 'string' ||
+    !userId ||
+    typeof password !== 'string' ||
+    !password ||
+    typeof email !== 'string' ||
+    !email
+  ) {
+    return NextResponse.json(
+      { ok: false, message: 'input the signup-information' },
+      { status: 400 }
+    );
+  }
+  let reserved;
+  try {
+    reserved = await client.userLoginIdReservation.findUnique({
+      where: { digest: getLoginIdDigest(userId) }
+    });
+  } catch {
+    return NextResponse.json(
+      {
+        ok: false,
+        message: '계정 식별 보호 설정이 완료될 때까지 가입할 수 없습니다.'
+      },
+      { status: 503 }
+    );
+  }
   const userExist = await client.localUser.findFirst({
     where: {
       memId: userId,
       email
     }
   });
-  if (userExist) {
+  if (userExist || reserved) {
     return NextResponse.json(
       {
         ok: false,

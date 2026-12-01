@@ -44,7 +44,7 @@ const uploadImg = async (file: Buffer, fileName: string) => {
 };
 
 export const POST = async (request: NextRequest) => {
-  const auth = checkAuth();
+  const auth = await checkAuth();
   if (auth.checkError) {
     return NextResponse.json(
       {

@@ -1,6 +1,6 @@
 import { checkAuth } from '@libs/server/auth';
 import client from '@libs/server/client';
-import { dbNow, TokenPayload } from '@libs/server/utils';
+import { dbNow } from '@libs/server/utils';
 import { NextRequest, NextResponse } from 'next/server';
 
 type Props = {
@@ -41,7 +41,8 @@ export const GET = async (req: NextRequest, { params }: Props) => {
       user: {
         select: {
           name: true,
-          image: true
+          image: true,
+          deletionStatus: true
         }
       }
     },
@@ -51,7 +52,12 @@ export const GET = async (req: NextRequest, { params }: Props) => {
   });
   return NextResponse.json({
     ok: true,
-    comments
+    comments: comments.map((comment) =>
+      comment.user.deletionStatus === 'COMPLETED' ||
+      comment.user.deletionStatus === 'FINALIZING'
+        ? { ...comment, user: { name: '[deleted] 사용자', image: null } }
+        : comment
+    )
   });
 };
 
@@ -65,7 +71,7 @@ export const POST = async (req: NextRequest, { params }: Props) => {
       message: 'need to any chat'
     });
 
-  const auth = checkAuth();
+  const auth = await checkAuth();
   console.log(auth, 'chat auth');
   if (auth?.checkError || !auth.userId)
     return NextResponse.json(

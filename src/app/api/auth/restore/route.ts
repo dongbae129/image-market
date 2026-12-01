@@ -1,6 +1,8 @@
 // src/app/api/auth/restore/route.ts
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
+import { verify, JwtPayload } from 'jsonwebtoken';
+import client from '@libs/server/client';
 
 export async function POST() {
   const cookieStore = await cookies();
@@ -8,6 +10,40 @@ export async function POST() {
 
   if (!refreshToken) {
     return NextResponse.json({ error: '토큰이 없습니다.' }, { status: 401 });
+  }
+
+  try {
+    const decoded = verify(
+      refreshToken,
+      process.env.REFRESH_TOKEN_SECRET
+    ) as JwtPayload & { userId?: string; id?: number };
+    const id = Number(decoded.userId ?? decoded.id);
+    const user = Number.isSafeInteger(id)
+      ? await client.user.findUnique({
+          where: { id },
+          select: { delete: true, deletionStatus: true, deletedAt: true }
+        })
+      : null;
+    if (
+      !user ||
+      user.delete ||
+      user.deletionStatus !== 'ACTIVE' ||
+      user.deletedAt
+    ) {
+      cookieStore.delete('accessToken');
+      cookieStore.delete('refreshToken');
+      return NextResponse.json(
+        { error: '계정이 탈퇴 신청 또는 완료 상태입니다.' },
+        { status: 423 }
+      );
+    }
+  } catch {
+    cookieStore.delete('accessToken');
+    cookieStore.delete('refreshToken');
+    return NextResponse.json(
+      { error: '유효하지 않은 재발급 토큰입니다.' },
+      { status: 401 }
+    );
   }
 
   // Express 백엔드에 재발급 요청 (서버 to 서버 통신)

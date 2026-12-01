@@ -1,11 +1,11 @@
-import { TokenPayload } from '@libs/server/utils';
 import axios from 'axios';
 import { checkAuth } from '@libs/server/auth';
+import client from '@libs/server/client';
 import { NextRequest, NextResponse } from 'next/server';
 
 export const POST = async (req: NextRequest) => {
-  const auth = checkAuth();
-  if (auth?.checkError)
+  const auth = await checkAuth();
+  if (auth?.checkError || !auth.userId)
     return NextResponse.json(
       {
         ok: false,
@@ -19,7 +19,7 @@ export const POST = async (req: NextRequest) => {
   const imp_uid = body.imp_uid;
 
   console.log(imp_uid, 'imp_uid');
-  const { id } = auth.payload as TokenPayload;
+  const id = Number(auth.userId);
 
   try {
     const dbUser = await client?.user.findUnique({
@@ -98,25 +98,27 @@ export const POST = async (req: NextRequest) => {
         }
       );
 
-    await client?.payDetail.create({
-      data: {
-        userId: id,
-        paid_amount: amount,
-        merchant_uid: merchant_uid,
-        buyer_email,
-        buyer_name,
-        name,
-        pg_provider
-      }
-    });
-    await client?.user.update({
-      where: {
-        id
-      },
-      data: {
-        coin: dbUser.coin + payProduct.basicCoin + payProduct.bonusCoin,
-        bonusCoupon: dbUser.bonusCoupon + payProduct.bonusCoupon
-      }
+    await client.$transaction(async (tx) => {
+      const credited = await tx.user.updateMany({
+        where: { id, delete: false, deletionStatus: 'ACTIVE', deletedAt: null },
+        data: {
+          coin: { increment: payProduct.basicCoin + payProduct.bonusCoin },
+          bonusCoupon: { increment: payProduct.bonusCoupon }
+        }
+      });
+      if (credited.count !== 1) throw new Error('ACCOUNT_NOT_ACTIVE');
+      await tx.payDetail.create({
+        data: {
+          createdAt: new Date(),
+          userId: id,
+          paid_amount: amount,
+          merchant_uid,
+          buyer_email,
+          buyer_name,
+          name,
+          pg_provider
+        }
+      });
     });
 
     return NextResponse.json({
@@ -124,6 +126,12 @@ export const POST = async (req: NextRequest) => {
       message: 'success payment'
     });
   } catch (error) {
+    if (error instanceof Error && error.message === 'ACCOUNT_NOT_ACTIVE') {
+      return NextResponse.json(
+        { ok: false, message: '탈퇴 신청된 계정은 결제할 수 없습니다.' },
+        { status: 423 }
+      );
+    }
     console.error(error);
     return NextResponse.json(
       {

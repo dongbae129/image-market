@@ -1,247 +1,173 @@
-// import { TokenPayload, isLogedIn, upLoader } from '@libs/server/utils';
 import client from '@libs/server/client';
-
+import {
+  getAuthenticatedAccount,
+  isActiveAccount
+} from '@libs/server/userAccount';
 import { NextRequest, NextResponse } from 'next/server';
-
-// export const config = {
-//   api: {
-//     bodyParser: false
-//   }
-// };
 
 type Props = {
   params: {
     userId: string;
   };
 };
-export const GET = async (req: NextRequest, { params }: Props) => {
-  const { userId } = params;
-  if (!userId)
+
+const parseUserId = (value: string) => {
+  const userId = Number(value);
+  return Number.isSafeInteger(userId) && userId > 0 ? userId : null;
+};
+
+export const GET = async (_request: NextRequest, { params }: Props) => {
+  const userId = parseUserId(params.userId);
+  if (!userId) {
     return NextResponse.json(
-      {
-        ok: false,
-        message: 'does not existing the board'
-      },
-      {
-        status: 401
-      }
+      { ok: false, message: 'invalid user' },
+      { status: 400 }
     );
+  }
+
   try {
-    const user = await client.user.findUnique({
-      where: {
-        id: +userId.toString()
+    const publicUser = await client.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        name: true,
+        image: true,
+        following: true,
+        followed: true,
+        delete: true,
+        deletionStatus: true,
+        deletedAt: true
       }
     });
-    if (!user)
-      return NextResponse.json(
-        {
-          ok: false,
-          message: 'not user'
-        },
-        {
-          status: 401
-        }
-      );
-    // const products = await client.product.findMany({
-    //   where: {
-    //     userId: user.id
-    //   },
-    //   include: {
-    //     hashtag: {
-    //       select: {
-    //         hashtag: true
-    //       }
-    //     },
-    //     productHit: {
-    //       select: {
-    //         hit: true
-    //       }
-    //     }
-    //   },
 
-    //   orderBy: {
-    //     productHit: {
-    //       hit: 'desc'
-    //     }
-    //   },
-    //   take: 5
-    // });
+    if (
+      !publicUser ||
+      publicUser.delete ||
+      publicUser.deletionStatus === 'COMPLETED' ||
+      publicUser.deletedAt
+    ) {
+      return NextResponse.json(
+        { ok: false, message: 'not user' },
+        { status: 404 }
+      );
+    }
+
+    const { auth, user: viewer } = await getAuthenticatedAccount();
+    const isOwner =
+      !auth.checkError &&
+      Number(auth.userId) === userId &&
+      isActiveAccount(viewer);
+
     return NextResponse.json({
       ok: true,
-      user
-      // products
+      user:
+        isOwner && viewer
+          ? {
+              id: publicUser.id,
+              name: publicUser.name,
+              image: publicUser.image,
+              following: publicUser.following,
+              followed: publicUser.followed,
+              email: viewer.email,
+              emailActive: viewer.emailActive,
+              coin: viewer.coin,
+              bonusCoupon: viewer.bonusCoupon,
+              providerType: viewer.socialUser?.type ?? 'LOCAL'
+            }
+          : {
+              id: publicUser.id,
+              name: publicUser.name,
+              image: publicUser.image,
+              following: publicUser.following,
+              followed: publicUser.followed
+            }
     });
   } catch (error) {
-    console.error(error);
+    console.error('Failed to load the public user profile:', error);
     return NextResponse.json(
-      {
-        ok: false,
-        error
-      },
-      {
-        status: 500
-      }
+      { ok: false, message: 'failed to load user' },
+      { status: 500 }
     );
   }
 };
 
-// userDetail.get(async (req, res) => {
-//   const { userId } = req.query;
-//   if (!userId)
-//     return res.status(401).json({
-//       ok: false,
-//       message: 'does not exit the user'
-//     });
-//   const user = await client.user.findUnique({
-//     where: {
-//       id: +userId.toString()
-//     }
-//   });
-//   if (!user)
-//     return res.json({
-//       ok: false,
-//       message: 'not user'
-//     });
-//   const products = await client.product.findMany({
-//     where: {
-//       userId: user.id
-//     },
-//     include: {
-//       hashtag: {
-//         select: {
-//           hashtag: true
-//         }
-//       },
-//       productHit: {
-//         select: {
-//           hit: true
-//         }
-//       }
-//     },
+export const PUT = async (request: NextRequest, { params }: Props) => {
+  const userId = parseUserId(params.userId);
+  if (!userId) {
+    return NextResponse.json(
+      { ok: false, message: 'invalid user' },
+      { status: 400 }
+    );
+  }
 
-//     orderBy: {
-//       productHit: {
-//         hit: 'desc'
-//       }
-//     },
-//     take: 10
-//   });
-//   return res.json({
-//     ok: true,
-//     user,
-//     products
-//   });
-// });
+  const { auth, user } = await getAuthenticatedAccount();
+  if (auth.checkError || !auth.userId) {
+    return NextResponse.json(
+      { ok: false, message: 'need to login' },
+      { status: 401 }
+    );
+  }
+  if (Number(auth.userId) !== userId) {
+    return NextResponse.json(
+      { ok: false, message: 'forbidden' },
+      { status: 403 }
+    );
+  }
+  if (!user) {
+    return NextResponse.json(
+      { ok: false, message: 'not user' },
+      { status: 404 }
+    );
+  }
+  if (!isActiveAccount(user)) {
+    return NextResponse.json(
+      { ok: false, message: 'account is not active' },
+      { status: 423 }
+    );
+  }
 
-// userDetail.post(isLogedIn, upLoader, async (req, res) => {
-//   const { email, name, password } = req.body;
-//   const { userId } = req.query;
-//   console.log(req.body, 'userbody');
-//   console.log(req.auth, 'auth');
+  let body: { name?: unknown };
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json(
+      { ok: false, message: 'invalid body' },
+      { status: 400 }
+    );
+  }
 
-//   console.log(req.file, 'fileee');
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  if (!/^[가-힣A-Za-z0-9]{2,16}$/.test(name)) {
+    return NextResponse.json(
+      {
+        ok: false,
+        message: 'name must be 2–16 Korean, English, or numeric characters'
+      },
+      { status: 400 }
+    );
+  }
 
-//   // const mulup = upload.single('file');
-//   // await mulup(req, res, (err) => {
-//   //   if (err) {
-//   //     console.error(err, 'multerError if');
-//   //     return res.status(400).json({
-//   //       ok: false
-//   //     });
-//   //     // req.file.error = true;
-//   //   } else {
-//   //     return res.status(400).json({
-//   //       ok: false,
-//   //       message: '??'
-//   //     });
-//   //     // req.file.error = true;
-//   //   }
-//   //   console.log(req.body, 'body');
-//   //   req.body = req.body;
-//   // });
-
-//   try {
-//     const auth = req.auth;
-
-//     const decoded = (auth.payload as TokenPayload).id;
-
-//     const localUser = await client.user.findUnique({
-//       where: {
-//         id: decoded
-//       }
-//     });
-//     if (!localUser)
-//       return res.json({
-//         ok: false,
-//         message: 'invalid user or not exist'
-//       });
-//     // if (password) {
-//     //   const hashedPassword = await bcrypt.hash(password, 10);
-//     //   await client.localUser.update({
-//     //     where: {
-//     //       userId: decoded.id
-//     //     },
-//     //     data: {
-//     //       password: hashedPassword
-//     //     }
-//     //   });
-//     // }
-
-//     const user = await client.user.update({
-//       where: {
-//         id: localUser.id
-//       },
-//       data: {
-//         image: req.file?.filename || localUser.image,
-//         email: email || localUser.email,
-//         name: name || localUser.name
-//       }
-//     });
-
-//     return res.json({
-//       ok: true,
-//       user
-//     });
-//   } catch (error) {
-//     console.error(error, 'failed update user');
-//   }
-// });
-
-// userDetail.delete(isLogedIn, async (req, res) => {
-//   try {
-//     const auth = req.auth;
-//     const decoded = (auth.payload as TokenPayload).id;
-//     const User = await client.user.findUnique({
-//       where: {
-//         id: decoded
-//       }
-//     });
-//     if (!User)
-//       return res.json({
-//         ok: false,
-//         message: 'not user'
-//       });
-//     if (User.delete)
-//       return res.json({
-//         ok: false,
-//         message: 'already deleted user'
-//       });
-//     const deletedUser = await client.user.update({
-//       where: {
-//         id: decoded
-//       },
-//       data: {
-//         delete: true
-//       }
-//     });
-
-//     return res.json({
-//       ok: true,
-//       deletedUser
-//     });
-//   } catch (error) {
-//     return res.json({
-//       message: 'delete test fail'
-//     });
-//   }
-// });
+  try {
+    const updatedUser = await client.user.updateMany({
+      where: {
+        id: userId,
+        delete: false,
+        deletionStatus: 'ACTIVE',
+        deletedAt: null
+      },
+      data: { name }
+    });
+    if (!updatedUser.count)
+      return NextResponse.json(
+        { ok: false, message: 'account is not active' },
+        { status: 423 }
+      );
+    return NextResponse.json({ ok: true, user: { id: userId, name } });
+  } catch (error) {
+    console.error('Failed to update the profile name:', error);
+    return NextResponse.json(
+      { ok: false, message: 'failed to update profile' },
+      { status: 500 }
+    );
+  }
+};

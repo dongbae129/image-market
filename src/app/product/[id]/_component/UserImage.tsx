@@ -1,7 +1,7 @@
 import React from 'react';
 
 type UserImageProps = {
-  user: { email: string; name: string; image?: string | null };
+  user: { name: string | null; image?: string | null };
 };
 function UserImage({ user }: UserImageProps) {
   return (
@@ -10,12 +10,11 @@ function UserImage({ user }: UserImageProps) {
         {user.image ? (
           <img src={user.image} alt="" />
         ) : (
-          <span aria-hidden="true">{user.name.slice(0, 1) || '🙂'}</span>
+          <span aria-hidden="true">{user.name?.slice(0, 1) || '🙂'}</span>
         )}
       </div>
       <div className="person">
         <strong>{user.name}</strong>
-        <span className="useremail">{user.email}</span>
       </div>
     </div>
   );

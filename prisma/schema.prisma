@@ -10,29 +10,44 @@ datasource db {
 }
 
 model User {
-  id                  Int                  @id @default(autoincrement())
-  email               String               @unique
-  emailActive         Boolean?
-  name                String?
-  image               String?
-  createdAt           DateTime             @default(now())
-  updatedAt           DateTime             @updatedAt
-  coin                Int                  @default(0)
-  bonusCoupon         Int                  @default(0)
-  delete              Boolean              @default(false)
-  tag                 String               @default("")
-  following           Int                  @default(0)
-  followed            Int                  @default(0)
-  boards              Board[]
-  boardChat           BoardChat[]
-  Chat                Chat[]
-  localUser           LocalUser?
-  pay                 PayDetail[]
-  payUsage            PayUsage?
-  products            Product[]
-  productAuth         ProductAuth[]
-  productEntitlements ProductEntitlement[]
-  socialUser          SocialUser?
+  id                      Int                  @id @default(autoincrement())
+  email                   String               @unique
+  emailActive             Boolean?
+  name                    String?
+  image                   String?              @default("/localimages/default-avatar.svg")
+  avatarSource            String               @default("AUTO")
+  profileImageKey         String?
+  avatarRevision          Int                  @default(0)
+  createdAt               DateTime             @default(now())
+  updatedAt               DateTime             @updatedAt
+  coin                    Int                  @default(0)
+  bonusCoupon             Int                  @default(0)
+  delete                  Boolean              @default(false)
+  deletionStatus          String               @default("ACTIVE")
+  deletionRequestedAt     DateTime?
+  deletionScheduledAt     DateTime?
+  deletionCoinSnapshot    Int?
+  deletionCouponSnapshot  Int?
+  deletionProductSnapshot Json?
+  deletedAt               DateTime?
+  tag                     String               @default("")
+  following               Int                  @default(0)
+  followed                Int                  @default(0)
+  boards                  Board[]
+  boardChat               BoardChat[]
+  Chat                    Chat[]
+  localUser               LocalUser?
+  pay                     PayDetail[]
+  payUsage                PayUsage?
+  products                Product[]
+  productAuth             ProductAuth[]
+  productEntitlements     ProductEntitlement[]
+  socialUser              SocialUser?
+  emailChangeRequests     EmailChangeRequest[]
+  deletionJob             UserDeletionJob?
+  avatarJobs              UserAvatarJob[]
+
+  @@index([deletionStatus, deletionScheduledAt])
 }
 
 model SocialUser {
@@ -64,15 +79,49 @@ model PayUsage {
 }
 
 model PayDetail {
-  id           Int    @id @default(autoincrement())
+  id           Int       @id @default(autoincrement())
+  createdAt    DateTime?
   merchant_uid String
   name         String
   paid_amount  Int
   pg_provider  String
   buyer_name   String
   buyer_email  String
-  userId       Int
-  user         User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId       Int?
+  user         User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+}
+
+model EmailChangeRequest {
+  id        String   @id @default(cuid())
+  userId    Int
+  email     String   @unique
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model UserLoginIdReservation {
+  id        Int      @id @default(autoincrement())
+  digest    String   @unique
+  createdAt DateTime @default(now())
+}
+
+model UserDeletionJob {
+  id             String   @id @default(cuid())
+  userId         Int      @unique
+  provider       String?
+  providerUserId String?
+  status         String   @default("PENDING")
+  attempts       Int      @default(0)
+  lastError      String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  user           User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([status, updatedAt])
 }
 
 model PayProduct {
@@ -189,6 +238,25 @@ model StorageCleanupJob {
   updatedAt DateTime @updatedAt
 
   @@index([status, createdAt])
+}
+
+model UserAvatarJob {
+  id          String   @id
+  userId      Int
+  revision    Int
+  tempKey     String   @unique
+  outputKey   String   @unique
+  previousKey String?
+  status      String   @default("CREATED")
+  attempts    Int      @default(0)
+  lastError   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, revision])
+  @@index([userId, status])
+  @@index([status, updatedAt])
 }
 
 model Chat {

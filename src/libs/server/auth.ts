@@ -1,8 +1,9 @@
 import axios from 'axios';
 import { sign, verify, JwtPayload, VerifyErrors } from 'jsonwebtoken';
 import { cookies, headers } from 'next/headers';
+import client from '@libs/server/client';
 
-export const authLinkCheck = () => {
+export const authLinkCheck = async () => {
   const urlAccessToken = headers().get('authorization');
   // const urlAccessToken = req.headers['authorization']?.split(' ')[1];
   if (urlAccessToken) {
@@ -10,7 +11,24 @@ export const authLinkCheck = () => {
       const tokenState = verify(
         urlAccessToken,
         process.env.ACCESS_TOKEN_SECRET
-      );
+      ) as JwtPayload & { id?: number; userId?: string; purpose?: string };
+      if (tokenState.purpose) return 'not verified accesstoken';
+      const userId = Number(tokenState.userId ?? tokenState.id);
+      if (!Number.isSafeInteger(userId) || userId <= 0) {
+        return 'not verified accesstoken';
+      }
+      const user = await client.user.findUnique({
+        where: { id: userId },
+        select: { delete: true, deletionStatus: true, deletedAt: true }
+      });
+      if (
+        !user ||
+        user.delete ||
+        user.deletionStatus !== 'ACTIVE' ||
+        user.deletedAt
+      ) {
+        return 'account is not active';
+      }
       return tokenState;
     } catch (error) {
       console.error(error, 'fail link');
@@ -39,6 +57,7 @@ interface VerifyType {
   checkError?: boolean;
   userId?: string;
   message?: string;
+  deletionStatus?: string;
   // payload?: string | JwtPayload | undefined;
 }
 type AccessTokenType = {
@@ -54,7 +73,7 @@ type AccessTokenType = {
 // |나쁜 점:
 // |- `verify` 함수는 비동기 함수이지만, `verifyed` 변수에 값을 할당하는 부분이 동기적으로 작성되어 있습니다. 따라서 `verifyed` 변수에는 항상 빈 객체가 할당됩니다. 이 문제를 해결하기 위해서는 `verify` 함수를 Promise를 반환하도록 수정하거나, `verify` 함수의 콜백 함수 내부에서 반환값을 처리해야 합니다.
 // |- `checkAuth` 함수가 반환하는 값의 타입인 `checkAuthResponse`가 정의되어 있지 않습니다. 이를 해결하기 위해서는 `checkAuthResponse`의 타입을 정의해야 합니다.
-export const checkAuth = (): VerifyType => {
+export const checkAuth = async (): Promise<VerifyType> => {
   const cookie = cookies();
   const cookieAccessToken = cookie.get('accessToken')?.value;
   const headerList = headers();
@@ -78,9 +97,46 @@ export const checkAuth = (): VerifyType => {
     const decoded = verify(
       accessToken,
       process.env.ACCESS_TOKEN_SECRET
-    ) as AccessTokenType;
+    ) as AccessTokenType & { purpose?: string };
+    if (decoded.purpose) {
+      return {
+        checkError: true,
+        message: 'restricted token cannot access protected APIs'
+      };
+    }
     console.log(decoded, 'checkauth decoded');
     const { userId } = decoded;
+    const accountId = Number(userId);
+    if (!Number.isSafeInteger(accountId) || accountId <= 0) {
+      return {
+        checkError: true,
+        message: 'invalid user identifier'
+      };
+    }
+    const user = await client.user.findUnique({
+      where: { id: accountId },
+      select: {
+        delete: true,
+        deletionStatus: true,
+        deletedAt: true
+      }
+    });
+    if (
+      !user ||
+      user.delete ||
+      user.deletionStatus !== 'ACTIVE' ||
+      user.deletedAt
+    ) {
+      return {
+        checkError: true,
+        userId,
+        deletionStatus: user?.deletionStatus,
+        message:
+          user?.deletionStatus === 'PENDING'
+            ? 'account deletion is pending'
+            : 'account is not active'
+      };
+    }
     verifyed = {
       ...state,
       userId,
@@ -90,7 +146,8 @@ export const checkAuth = (): VerifyType => {
   } catch (error) {
     console.error(error, 'auth error');
     verifyed = {
-      checkError: true
+      checkError: true,
+      message: 'account status could not be verified'
     };
     return verifyed;
   }

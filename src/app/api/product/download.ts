@@ -3,12 +3,10 @@ import client from '@libs/server/client';
 import { getDownloadFilename } from './lib/getDownloadFilename';
 import fs from 'fs';
 import { checkAuth } from '@libs/server/auth';
-import { decode } from 'jsonwebtoken';
-import { TokenPayload } from '@libs/server/utils';
 
 const Download = async (req: NextApiRequest, res: NextApiResponse) => {
   if (req.method === 'GET') {
-    const { productId, imgAuth } = req.query;
+    const { productId } = req.query;
     console.log(req.query, '@@@');
     if (!productId)
       return res.json({
@@ -17,8 +15,8 @@ const Download = async (req: NextApiRequest, res: NextApiResponse) => {
       });
     // 사진 권한 관리 어떻게할까...
     try {
-      const auth = checkAuth(req, res, 0);
-      if (!auth || !auth.checkError) {
+      const auth = await checkAuth();
+      if (auth.checkError || !auth.userId) {
         return res.status(401).json({
           ok: false,
           message: 'need to login'

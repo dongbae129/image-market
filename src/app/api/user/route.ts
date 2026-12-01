@@ -1,64 +1,66 @@
-// import { NextApiRequest, NextApiResponse } from 'next';
-import { checkAuth } from '@libs/server/auth';
-import { ResponseType, TokenPayload } from '@libs/server/utils';
-import { decode, JwtPayload } from 'jsonwebtoken';
+import {
+  getAuthenticatedAccount,
+  isActiveAccount
+} from '@libs/server/userAccount';
+import { DELETION_GRACE_PERIOD_MS } from '@libs/server/userDeletion';
+import { NextResponse } from 'next/server';
 import client from '@libs/server/client';
-import { NextRequest, NextResponse } from 'next/server';
 
-export const GET = async (req: NextRequest, res: NextResponse) => {
-  // return NextResponse.json({
-  //   ok: true,
-  //   message: 'AAABB'
-  // });
-  // const auth = checkAuth(req, res, 0);
-  const auth = checkAuth();
-
-  console.log(auth, 'user auth');
-
-  if (auth?.checkError)
-    return NextResponse.json(
-      {
-        ok: false,
-        auth
-      },
-      {
-        status: 401
-      }
-    );
+export const GET = async () => {
   try {
-    if (auth?.userId) {
-      console.log(auth, 'user2');
-      const { userId } = auth;
-      const user = await client.user.findUnique({
-        where: {
-          id: +userId
-        },
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          image: true,
-          emailActive: true,
-          coin: true,
-          bonusCoupon: true,
-          delete: true
-        }
-      });
-
-      return NextResponse.json({
-        ok: true,
-        user
-      });
+    const { auth, user } = await getAuthenticatedAccount();
+    if (auth.checkError || !auth.userId) {
+      return NextResponse.json(
+        { ok: false, message: 'need to login' },
+        { status: 401 }
+      );
     }
-  } catch (e) {
-    console.error(e, 'faile method GET');
-    return NextResponse.json(
-      {
-        message: 'error'
-      },
-      {
-        status: 500
+    if (!user) {
+      return NextResponse.json(
+        { ok: false, message: 'not user' },
+        { status: 404 }
+      );
+    }
+    if (!isActiveAccount(user)) {
+      return NextResponse.json(
+        {
+          ok: false,
+          message: 'account is not active',
+          deletionStatus: user.deletionStatus,
+          deletionScheduledAt: user.deletionScheduledAt
+        },
+        { status: 423 }
+      );
+    }
+
+    const avatarJob = await client.userAvatarJob.findUnique({
+      where: { userId_revision: { userId: user.id, revision: user.avatarRevision } },
+      select: { id: true, status: true }
+    });
+    return NextResponse.json({
+      ok: true,
+      deletionGracePeriodMs: DELETION_GRACE_PERIOD_MS,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        image: user.image,
+        avatarSource: user.avatarSource,
+        avatarJobId: avatarJob && ['CREATED', 'PENDING', 'QUEUED', 'FAILED'].includes(avatarJob.status)
+          ? avatarJob.id
+          : undefined,
+        emailActive: user.emailActive,
+        coin: user.coin,
+        bonusCoupon: user.bonusCoupon,
+        loginId: user.localUser?.memId ?? user.email,
+        providerType: user.socialUser?.type ?? 'LOCAL'
       }
+    });
+  } catch (error) {
+    console.error('Failed to load the authenticated user:', error);
+    return NextResponse.json(
+      { ok: false, message: 'failed to load user' },
+      { status: 500 }
     );
   }
 };

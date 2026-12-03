@@ -62,7 +62,9 @@ async function saveAvatar(draft: Exclude<AvatarDraft, null>) {
     fields: Record<string, string>;
   }>('/api/user/avatar', { contentType: draft.type });
   const form = new FormData();
-  Object.entries(data.fields).forEach(([key, value]) => form.append(key, value));
+  Object.entries(data.fields).forEach(([key, value]) =>
+    form.append(key, value)
+  );
   form.append('file', draft);
   const response = await fetch(data.url, {
     method: 'POST',
@@ -80,7 +82,9 @@ async function saveAvatar(draft: Exclude<AvatarDraft, null>) {
       throw new Error('사진을 저장하지 못했습니다. 다시 저장해주세요.');
     await new Promise((resolve) => window.setTimeout(resolve, 2000));
   }
-  throw new Error('사진 저장 결과를 확인하지 못했습니다. 잠시 후 다시 확인해주세요.');
+  throw new Error(
+    '사진 저장 결과를 확인하지 못했습니다. 잠시 후 다시 확인해주세요.'
+  );
 }
 
 export default function ProfileSettingsPage() {
@@ -166,7 +170,11 @@ export default function ProfileSettingsPage() {
   const nameChanged = name.trim() !== (userName ?? '');
   const profileChanged = nameChanged || avatarDraft !== null;
   const saveProfile = useMutation({
-    mutationFn: async ({ userId, newName, photo }: {
+    mutationFn: async ({
+      userId,
+      newName,
+      photo
+    }: {
       userId: number;
       newName?: string;
       photo: AvatarDraft;
@@ -183,7 +191,9 @@ export default function ProfileSettingsPage() {
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['userInfo'] }),
     onError: (error: Error & ApiError) => {
       setNotice(
-        error.response?.data?.message ?? error.message ?? '프로필을 저장하지 못했습니다.'
+        error.response?.data?.message ??
+          error.message ??
+          '프로필을 저장하지 못했습니다.'
       );
     }
   });
@@ -458,7 +468,10 @@ export default function ProfileSettingsPage() {
                   aria-busy={profileBusy}
                 >
                   {profileBusy && (
-                    <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-white/50 border-t-white" />
+                    <span
+                      aria-hidden="true"
+                      className="h-4 w-4 animate-spin rounded-full border-2 border-white/50 border-t-white"
+                    />
                   )}
                   {profileBusy ? '저장 중…' : '프로필 저장'}
                 </button>
@@ -793,7 +806,7 @@ export default function ProfileSettingsPage() {
             )}
           </section>
 
-          <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm sm:p-8">
+          {/* <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm sm:p-8">
             <h2 className="text-lg font-semibold text-slate-900">로그인 ID</h2>
             <p className="mt-1 text-sm text-slate-500">
               로그인 ID는 변경하거나 다른 계정에서 다시 사용할 수 없습니다.
@@ -801,7 +814,7 @@ export default function ProfileSettingsPage() {
             <div className="mt-4 rounded-lg bg-slate-50 px-4 py-3 text-sm font-medium text-slate-700">
               {user.loginId}
             </div>
-          </section>
+          </section> */}
         </div>
       </main>
 

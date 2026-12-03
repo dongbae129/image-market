@@ -1,9 +1,9 @@
-import { checkAuth } from '@libs/server/auth';
+import { checkActiveSession } from '@libs/server/userAccount';
 import client from '@libs/server/client';
 import { NextRequest, NextResponse } from 'next/server';
 
 export async function GET(request: NextRequest) {
-  const auth = await checkAuth();
+  const auth = await checkActiveSession();
   if (auth.checkError || !auth.userId) {
     return NextResponse.json(
       { ok: false, message: '로그인이 필요합니다.' },

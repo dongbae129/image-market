@@ -1,6 +1,6 @@
 import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { checkAuth } from '@libs/server/auth';
+import { checkActiveSession } from '@libs/server/userAccount';
 import { NextRequest, NextResponse } from 'next/server';
 import {
   getProductDownload,
@@ -22,7 +22,7 @@ export async function GET(
   _request: NextRequest,
   { params }: { params: { productId: string } }
 ) {
-  const auth = await checkAuth();
+  const auth = await checkActiveSession();
   if (auth.checkError || !auth.userId) {
     return NextResponse.json(
       { ok: false, message: '로그인이 필요합니다.' },

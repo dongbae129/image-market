@@ -3,7 +3,7 @@ import client from '@libs/server/client';
 import { NextRequest, NextResponse } from 'next/server';
 import { SQSClient, SendMessageCommand } from '@aws-sdk/client-sqs';
 
-import { checkAuth } from '@libs/server/auth';
+import { checkActiveSession } from '@libs/server/userAccount';
 import { dbNow } from '@libs/server/utils';
 import {
   publishProductVersion,
@@ -71,7 +71,7 @@ export const GET = async (req: NextRequest) => {
   }
 };
 export const POST = async (req: NextRequest) => {
-  const auth = await checkAuth();
+  const auth = await checkActiveSession();
   if (auth.checkError || !auth.userId) {
     return NextResponse.json(
       {

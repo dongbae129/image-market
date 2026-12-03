@@ -42,7 +42,7 @@
 
 - 수정: prisma/schema.prisma 및 `20261123150000_user_account_lifecycle` migration. 계정 상태, Kakao 재시도, PayDetail의 탈퇴 계정 분리와 기간 처리 근거를 둔다.
 - 생성: src/libs/server/userAccount.ts. 계정 상태 전이, login ID HMAC 예약, 결제기록 분리, Board 삭제 전달, Kakao unlink 재시도를 관리한다.
-- 수정: src/libs/server/auth.ts 및 인증 API. DB의 계정 상태 확인을 보호 API와 refresh에 적용한다. 별도 UserSession 테이블 없이 User 비활성화로 전 기기를 차단한다.
+- 수정: src/libs/server/auth.ts, userAccount.ts 및 인증 API. 공통 JWT 검사는 DB를 조회하지 않으며, 즉시 차단이 필요한 API와 refresh에서만 계정 상태와 세션 버전을 확인한다.
 - 수정: src/app/api/user/route.ts와 src/app/api/user/[userId]/route.ts. 공개·자기 자신 조회의 응답 필드를 제한하고 PUT/DELETE API를 연결한다.
 - 수정: src/app/api/authlogin/route.ts, src/app/api/oauth/kakao/route.ts, src/app/api/user/restore/route.ts. 비활성 계정 인증과 카카오 재인증/연결 해제를 적용한다.
 - 수정: src/app/api/board/route.ts, src/app/api/board/[boardId]/route.ts, 댓글 및 Product 목록·구매 API. 탈퇴 계정 숨김, Board 삭제, 댓글 정책, 보존 구매 권리를 적용한다.
@@ -73,7 +73,7 @@
 - [x] 7일 유예를 표현할 탈퇴 신청/만료 상태와 취소 복원에 필요한 잔액·상품 스냅샷을 추가한다. 신청과 완료 상태를 구분한다.
 - [x] Product/Entitlement FK는 변경하지 않는다. PayDetail.userId만 nullable/SET NULL로 바꿔 보존 증빙을 User와 분리한다.
 - [x] Kakao unlink 최소 provider id/status/시도 횟수/오류를 저장하고 provider token을 복사하지 않는다.
-- [x] 모든 보호 API의 DB User 상태 검사로 기존 access/refresh 토큰과 전 기기를 거부한다. 별도 UserSession 모델을 추가하지 않는다.
+- [x] 즉시 차단이 필요한 API와 refresh에서 User 상태·세션 버전을 확인한다. 공통 JWT 검사와 일반 읽기에 별도 사용자 조회를 추가하지 않는다.
 - [x] PayDetail.createdAt은 nullable. 신규 거래에만 현재 시각을 쓰고 기존 기록에 날짜를 소급하지 않는다.
 - [x] SQL migration을 작성했다. Prisma validation 및 FK/static 확인은 Task 7에서 수행한다.
 
@@ -92,7 +92,7 @@
 
 **파일:** src/libs/server/auth.ts, src/app/api/\_lib/tokenService.ts, login/OAuth/refresh/logout 라우트와 checkAuth 호출 API
 
-- [x] 보호 API access token, refresh, 로컬/Kakao 로그인에서 DB User 상태를 확인한다. 좁은 상태 검사 범위를 사용자가 승인했다.
+- [x] 로컬/Kakao 로그인과 refresh에서 DB User 상태를 확인한다. `checkAuth`는 JWT만 확인하고, 계정 정보·설정, 게시글·상품·댓글 쓰기, 결제·구매·다운로드 경로에서 현재 상태를 확인한다.
 - [x] 체크된 보호 route에서 비활성 User 토큰을 거절한다. 메모리 sessionDB는 탈퇴 차단의 근거가 아니다.
 - [x] 로컬 비밀번호 bcrypt 재확인과 signed state + Kakao prompt=login + provider ID 대조를 구현한다.
 - [x] Kakao unlink는 7일 취소 기간 뒤 Admin key cron에서 시도하고 실패 시 재시도한다. 제한 기간 취소를 위해 provider token은 저장하지 않는다.

@@ -2,14 +2,14 @@ import { S3Client } from '@aws-sdk/client-s3';
 import { v4 as uuIdV4 } from 'uuid';
 import { createPresignedPost } from '@aws-sdk/s3-presigned-post';
 import { NextRequest, NextResponse } from 'next/server';
-import { checkAuth } from '@libs/server/auth';
+import { checkActiveSession } from '@libs/server/userAccount';
 
 // type FileInfosProps = {
 //   name: string;
 //   ext: string;
 // };
 export const POST = async (req: NextRequest) => {
-  const auth = await checkAuth();
+  const auth = await checkActiveSession();
   if (auth.checkError || !auth.userId) {
     return NextResponse.json(
       { ok: false, message: '로그인이 필요합니다.' },

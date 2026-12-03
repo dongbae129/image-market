@@ -1,5 +1,6 @@
 import client from '@libs/server/client';
 import { checkAuth } from '@libs/server/auth';
+import { isActiveSessionAccount, sessionAccountSelect } from '@libs/server/userAccount';
 import { NextRequest, NextResponse } from 'next/server';
 import { SendMessageCommand, SQSClient } from '@aws-sdk/client-sqs';
 import {
@@ -210,6 +211,7 @@ export const PUT = async (req: NextRequest, { params }: Props) => {
         description: true,
         boardTag: { select: { hashtag: true } },
         deletionStatus: true,
+        user: { select: sessionAccountSelect },
         images: { select: { id: true, image: true } }
       }
     });
@@ -223,6 +225,8 @@ export const PUT = async (req: NextRequest, { params }: Props) => {
         { ok: false, message: '당신의 게시물이 아닙니다' },
         { status: 403 }
       );
+    if (!isActiveSessionAccount(board.user, auth.sessionVersion))
+      return NextResponse.json({ ok: false, message: '다시 로그인해주세요.' }, { status: 401 });
     if (board.deletionStatus !== 'ACTIVE')
       return NextResponse.json(
         { ok: false, message: '삭제 처리 중인 게시글은 수정할 수 없습니다.' },
@@ -439,7 +443,8 @@ export const DELETE = async (req: NextRequest, { params }: Props) => {
       select: {
         id: true,
         userId: true,
-        deletionStatus: true
+        deletionStatus: true,
+        user: { select: sessionAccountSelect }
       }
     });
     if (!board)
@@ -462,6 +467,8 @@ export const DELETE = async (req: NextRequest, { params }: Props) => {
           status: 403
         }
       );
+    if (!isActiveSessionAccount(board.user, auth.sessionVersion))
+      return NextResponse.json({ ok: false, message: '다시 로그인해주세요.' }, { status: 401 });
     const dispatch = await dispatchBoardDeletion(board);
 
     return NextResponse.json({

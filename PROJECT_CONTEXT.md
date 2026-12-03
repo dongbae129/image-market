@@ -1,0 +1,190 @@
+# Image Market 프로젝트 컨텍스트
+
+기준일 **2026-12-01** · 브랜치 `feat/Analysis` · 기준 커밋 `fdd4a9a`
+
+이미지 피드, 커뮤니티 게시판, 사용자 프로필, Pro 이미지 구매와 다운로드를 제공하는 Next.js 앱이다. 이미지 바이너리 전송은 브라우저와 S3 사이에서 이루어지고, 변환과 객체 정리는 SQS에 연결된 Lambda가 처리한다. 이 문서는 로컬 코드와 배포 기록을 기준으로 작성했다. 운영 AWS·Supabase·Express 설정, 트래픽, 비용, 데이터 분포는 확인하지 않았다. 부하 예시의 가정과 운영에서 계측할 값은 7절에 명시했다.
+
+## 1. 아키텍처와 기술 스택
+
+| 영역 | 현재 구현 |
+| --- | --- |
+| 웹 | Next.js **14.2.14**, React **18.3.1**, TypeScript **5.6.2**. `src/app`의 **App Router**를 사용한다. `page.tsx`와 `layout.tsx`가 페이지를 구성하고, `src/app/api/**/route.ts`가 백엔드 HTTP API를 구현한다. `@modal/(.)product/[id]`는 병렬·가로채기 라우트로 피드에서 상품 상세를 모달로 연다. 같은 URL로 바로 진입하면 독립 상품 상세 페이지가 열린다. |
+| 프런트엔드 | 서버 컴포넌트가 주요 화면의 초기 데이터를 미리 가져오고 TanStack Query v5로 하이드레이션한다. 홈·프로필은 TanStack Virtual의 스크롤 위치를 이용한 커스텀 masonry 가상화를 쓴다. Tailwind, CSS/SCSS, React Hook Form, React Quill을 사용한다. |
+| DB | **Supabase PostgreSQL**. Next.js는 **Prisma 5.20.0**으로 접근하고, main/DLQ Lambda는 **supabase-js v2**를 사용해 Data API와 RPC로 같은 DB를 갱신한다. 스키마와 마이그레이션은 `prisma/`에 있다. |
+| 이미지 | **S3**에 임시 파일, 원본, 파생 이미지를 저장한다. **CloudFront**가 미리보기와 아바타를 제공하며 `next/image`는 커스텀 로더를 사용한다. **Sharp**로 디코딩·리사이즈·인코딩한다. 웹 lockfile의 Sharp는 **0.33.5**이고 Lambda 번들의 실제 버전은 별도 확인이 필요하다. |
+| 비동기 작업 | Next.js Route Handler와 서버 유틸이 **SQS**로 메시지를 보낸다. 소스 큐가 main Lambda를, redrive 대상 DLQ가 DLQ Lambda를 호출하도록 설계돼 있다. 이미지 업로드 요청에서는 **S3 업로드 성공 후 Next.js의 완료 API가 SQS에 발행**한다. |
+| 인증과 외부 서비스 | JWT·쿠키 기반 앱 인증, bcrypt 로컬 비밀번호, Kakao OAuth 및 계정 연결, 일부 로그인·재발급·로그아웃의 Express 위임, SMTP 이메일, PortOne/Iamport 결제 확인을 사용한다. |
+
+```mermaid
+flowchart LR
+    Browser["브라우저"] -->|페이지·API| Next["Next.js"]
+    Browser -->|서명된 POST| S3["S3"]
+    Next -->|Prisma| DB["Supabase PostgreSQL"]
+    Next -->|변환·삭제 작업| Queue["SQS 소스 큐"]
+    Queue --> Worker["main Lambda"]
+    Queue -->|재시도 소진| DLQ["SQS DLQ"]
+    DLQ --> Fallback["DLQ Lambda"]
+    Worker --> S3
+    Fallback --> S3
+    Worker --> DB
+    Fallback --> DB
+    S3 --> CDN["CloudFront"]
+    CDN -->|미리보기·아바타| Browser
+```
+
+[패키지 정의](package.json) · [루트 레이아웃](src/app/layout.tsx) · [Next 설정](next.config.js) · [Prisma 스키마](prisma/schema.prisma)
+
+`server.js`는 `npm run stest`에서 사용하는 로컬 HTTPS 실행 경로다. `src/app`의 단독 `.tsx`·`.ts` 파일, `r2client.ts`, Firebase·3D 예제, MSW, 구형 Pages 스타일 핸들러가 혼재한다. 엔드포인트 변경 시 등록된 `route.ts`와 화면에서 실제로 호출하는 코드부터 추적한다. 예외적으로 구형 R2 업로드도 `/api/product/upload`에 등록되어 있으므로 보안·운영 범위에는 포함된다.
+
+## 2. 핵심 데이터 흐름
+
+### 일반 이미지의 등록·수정·삭제
+
+1. **티켓 발급.** `/upload`와 `/board/upload` 등이 공유하는 `MetaDataEditor`가 `POST /api/product/init`에 `fileInfos`를 전송한다. 서버는 인증을 확인하고 `temp/<uuid>.<ext>`에 대해 **60초**, **10 MiB(10,485,760바이트)**, `Content-Type`이 `image/`로 시작하는 presigned POST를 발급한다. Product UI는 대표 이미지 **1장**, Board UI는 **최대 3장**을 다룬다. Board 수정에는 유지·추가 합계 3장 제한이 있고, Board 생성 API와 공용 티켓 API에서는 같은 개수 제한을 확인할 수 없다.
+2. **브라우저 → S3 → 메타데이터 등록.** 브라우저가 S3에 직접 업로드하고 Next.js에 결과 키와 게시물 정보를 보낸다. Product는 `PROCESSING`으로 생성하고 조회수·태그·필요 시 Pro 버전을 만든다. Product의 `ratio`는 브라우저에서 계산해 전송한다. Board는 게시물·태그·조회수 초기 레코드·`BoardImage`를 트랜잭션에서 생성하고 이미지별로 `PROCESSING`을 기록한다. 생성·수정 API가 DB 기록 뒤 큐 메시지를 보낸다.
+3. **main Lambda → S3·DB.** DB에서 객체 키와 현재 상태를 확인한 뒤 임시 객체를 읽는다. Sharp로 회전 정보를 반영해 폭 **474px**·**736px** 파생본을 만들며 작은 이미지는 확대하지 않는다. JPEG는 `.jpg`로 정규화하고 원본 바이트는 `original/<key>`로 복사한다. `dominantColor`는 RGB 채널 평균이고, LQIP는 **10×10px 이내** WebP data URL이다. Product는 정규화 키·색상·LQIP를, BoardImage는 키·색상을 저장하며 상태를 `READY`로 전환한다. Pro 활성 버전의 이미지 키도 동기화하고 임시 객체를 정리한다.
+4. **실패 처리.** main은 SQS 레코드 단위 실패 목록을 반환한다. 재시도를 소진하면 DLQ Lambda가 최신·일치하는 작업의 상태를 확인하고 `FAILED` 기록과 S3 정리를 시도한다. 실패한 이미지와 연결된 Pro 버전도 처리한다. DB와 SQS는 별개라 발행 전후 실패 처리가 API마다 다르다. Product 생성은 `FAILED` 표시와 버전 상태 보정, Product 수정은 발행 실패 시 이전 내용·버전 복구, Board 생성은 실패 이미지 표시와 임시 객체 정리 작업 기록을 시도한다.
+5. **삭제와 판매 철회.** Board 수정으로 제거한 파일은 `StorageCleanupJob`에 기록하고 `DELETE_ASSETS`로 처리한다. Board 전체 삭제는 `DELETE_PENDING`으로 바뀌면서 공개 조회에서 숨겨지고, `DELETE_BOARD`가 S3 정리 후 DB를 물리 삭제한다. DB 관계의 cascade로 이미지 레코드·댓글·태그·조회수 레코드가 삭제된다. DLQ에서도 Board 삭제를 한 번 더 시도하며 실패 시 `DELETE_FAILED`를 기록한다. Product 삭제는 `saleStatus=WITHDRAWN`으로 처리해 기존 구매자의 버전별 다운로드를 유지할 수 있다.
+
+근거 [업로드 UI](src/app/upload/_component/MetaDataEditor.tsx) · [티켓 API](src/app/api/product/init/route.ts) · [상품 API](src/app/api/product/route.ts) · [게시판 API](src/app/api/board/route.ts) · [main Lambda](.superpowers/sdd/2026-11-17-board-edit-and-deletion-policy/lambda-main-updated.mjs) · [DLQ Lambda](.superpowers/sdd/2026-11-17-board-edit-and-deletion-policy/lambda-dlq-updated.mjs)
+
+### 프로필 사진
+
+- `POST /api/user/avatar`가 로그인·Origin·파일 형식을 확인하고 `UserAvatarJob`과 revision을 발급한다. 티켓은 **60초**, **1 MiB**, 지정 MIME 일치 조건이고 임시 경로는 `temp/profile-<jobId>.<ext>`다. 브라우저가 직접 업로드하고 `POST /api/user/avatar/[jobId]`가 작업 소유자와 S3 객체 크기를 확인한 뒤 큐에 넣는다.
+- main Lambda는 작업 ID로 경로를 읽는다. **2,500만 입력 픽셀 제한**, 멀티프레임 거부, 회전 보정과 중앙 크롭을 거쳐 `profile/256x/<jobId>.webp`에 **256×256**, WebP 품질 **82**로 기록한다. 조건부 S3 쓰기와 DB의 `finish_user_avatar_job` RPC가 중복 처리와 이전 revision 반영을 제어한다. 업데이트가 커밋될 때까지 기존 아바타가 표시된다. 교체·초기화·탈퇴에서 기존 객체를 정리하며, S3에서 삭제해도 CDN에는 TTL 동안 남을 수 있다.
+- 설정 화면은 작업 상태를 **2초** 간격으로 조회한다. 저장 직후 확인 루프의 제한은 **5분**이며, 재진입 경로에서는 오래된 `QUEUED` 작업의 재전송 가능 여부를 제공한다. 11월 30일 배포 문서에 이관할 마이그레이션, Lambda 소스, CDN 경로, 임시 객체 수명 주기가 기록되어 있다. 해당 문서는 11월 17일 폴더의 두 `.mjs` 파일을 가리킨다.
+
+근거 [아바타 API](src/app/api/user/avatar/route.ts) · [아바타 마이그레이션](prisma/migrations/20261130120000_profile_image_management/migration.sql) · [프로필 사진 배포 문서](.superpowers/sdd/2026-11-30-profile-image-management/deploy.md)
+
+### 피드·프로필·검색·Board 조회
+
+| 화면 | 조회와 페이지네이션 |
+| --- | --- |
+| 홈 `/` | SSR이 `getProducts`와 현재 사용자 정보를 미리 읽는다. `GET /api/product?id=0`이 `READY + ACTIVE` 상품을 **6개**씩 반환한다. 화면 하단 sentinel을 IntersectionObserver로 감지해 직전 응답의 마지막 ID를 커서로 보낸다. 6개 미만이면 종료한다. SSR은 첫 페이지를 렌더링하고 이후 masonry가 뷰포트 위아래 **800px** 여유를 포함해 화면에 필요한 카드만 렌더링한다. |
+| 공개 프로필 `/profile/[name]` | 동적 세그먼트 이름은 `name`이지만 실제 조회에는 사용자 ID로 사용한다. `GET /api/user/[userId]/products?cursor=0`은 **6개**씩 읽고 커스텀 가상화를 적용한다. 홈과 달리 `saleStatus=ACTIVE`만 필터링하므로 PROCESSING/FAILED 상품도 응답에 포함될 수 있다. |
+| 이미지 검색 `/product?search=...` | 클라이언트가 같은 상품 API에 `search`를 붙인다. 서버는 현재 **제목 부분 문자열**만 조회하고 한 번에 **6개**를 반환한다. 검색 UI의 종료 임계값은 **3개**여서 마지막 페이지에 3~5개가 있으면 추가 조회가 발생할 수 있다. 전용 `masonryProduct`는 홈과 달리 가상화가 없고 `/uploads/` 경로 및 `priority`를 사용한다. 활성 공통 헤더의 검색 컴포넌트에는 제출 동작이 연결되어 있지 않다. |
+| 게시판 `/board?page=1` | SSR이 `GET /api/board?page=N`을 미리 읽고 번호 기반 UI가 이어받는다. `ACTIVE` 게시물의 `count`와 `createdAt desc` 기준 **7개**를 조회하며 offset은 `(page - 1) × 7`이다. `meta`에 총 건수·페이지 수·이동 가능 여부가 들어간다. 화면의 카테고리 탭은 로컬 상태이고, 현행 API는 검색·카테고리 필터를 적용하지 않는다. 히어로 총 건수·사이드바 인기글·키워드와 홈 트렌딩에는 고정 데이터가 있다. |
+| 상세와 댓글 | Product 상세 API는 `ACTIVE` 상품의 작성자·조회수·태그·활성 버전 정보를 반환한다. 일반 상세 페이지는 별도 POST로 조회수를 기록한다. Board 상세 SSR·클라이언트는 같은 GET을 사용하며, 해당 GET은 조회수 증가와 **전체 댓글** 읽기를 한 트랜잭션에서 수행한다. 별도 Product/Board 댓글 API도 `comment` ID 커서로 **3개**씩 조회한다. 일반 Product 상세와 Board 상세는 이미지 처리 중 **2초**마다 상세를 다시 읽는다. |
+
+홈·프로필은 주로 `474x/<key>`, 상세·모달은 `736x/<key>`를 사용한다. 홈·프로필 카드의 색상 배경에는 `dominantColor`가 사용된다. Product API는 LQIP도 반환하지만 해당 카드들의 Next Image blur 처리는 주석 상태다. 커스텀 로더는 CloudFront URL에 `w`, `q`를 붙인다. 이 값이 실제 변환과 캐시 키에 반영되는지는 CDN 설정에 달려 있다.
+
+근거 [홈 SSR](src/app/page.tsx) · [masonry](src/app/_components/MasonryFeed.tsx) · [상품 검색](src/app/product/_comonent/productSearch.tsx) · [공통 헤더 검색](src/app/_components/SearchInput.tsx) · [Board 목록](src/app/board/_component/BoardPostList.tsx) · [이미지 로더](<src/app/product/[id]/_lib/llTest.js>)
+
+### 인증·권한·구매
+
+- 로그인 화면은 `POST /api/auth/login`을 사용한다. 로컬 사용자·탈퇴 상태를 Prisma로 확인한 뒤 일반 로그인은 `EXPRESS_BACKEND_URL`의 `/api/authlogin`에 위임한다. 저장소 내 별도 `/api/login`·`/api/authlogin`도 활성 Route Handler다. Kakao는 `/kakaoHandler` → `/api/oauth/kakao`에서 코드 교환·계정 조회/생성을 하고, 로컬 계정 연결 시 짧은 목적 제한 증명과 비밀번호를 확인한다.
+- API의 `checkAuth`는 Authorization Bearer 또는 `accessToken` 쿠키를 읽고 JWT 서명·목적 제한·사용자 ID를 확인한 뒤 DB에서 활성 계정인지 검사한다. Product/Board 수정·삭제와 프로필 작업 API는 서버에서 소유자를 확인한다. `src/middleware.ts`는 홈·프로필·로그인·가입 경로의 세션 확인·재발급을 보조한다. 로그인 화면 및 인터셉터가 사용하는 BFF 경로와, 미들웨어·기존 fetcher의 로컬 재발급 경로가 공존한다.
+- 로컬 토큰 발급은 access **15분**, refresh **14일**을 사용한다. refresh의 `familyId/jti`는 앱 프로세스의 `Map`에서 관리하는 경로가 있다. 인증 쿠키 옵션과 JWT 수명은 호출 경로별로 확인해야 한다. 회원 탈퇴는 기본 **7일** 유예와 재인증·취소 경로를 두고, 최종 단계에서 계정 프로필 익명화·상품 철회·Board 삭제 발행·아바타 정리·필요 시 Kakao 연결 해제를 처리한다.
+- Pro 구매는 `ProductVersion` 단위이며 코인 또는 보너스 쿠폰을 차감하고 `ProductEntitlement`를 기록한다. 구매는 트랜잭션, 잔액 조건, 유니크 제약과 멱등 키를 사용한다. 활성 계정의 무료 상품 다운로드는 `736x/`, 권한이 있는 Pro 버전은 `original/`에 대해 **300초** S3 서명 URL을 반환한다. PortOne 코인 충전은 별도 `/api/pay` 흐름이다.
+
+근거 [인증 함수](src/libs/server/auth.ts) · [로그인 BFF](src/app/api/auth/login/route.ts) · [토큰 저장](src/app/api/_lib/tokenService.ts) · [탈퇴 처리](src/libs/server/userDeletionFinalization.ts) · [구매 권한](src/libs/server/productEntitlements.ts) · [다운로드 권한](src/libs/server/productDownloads.ts)
+
+## 3. 디렉터리와 핵심 파일 맵
+
+| 변경할 기능 | 먼저 확인할 경로 |
+| --- | --- |
+| 공통 레이아웃·SSR·캐시 | [`src/app/layout.tsx`](src/app/layout.tsx), [`src/app/_utils/ReactQueryProvider.tsx`](src/app/_utils/ReactQueryProvider.tsx), [`src/app/_libs/`](src/app/_libs/), [`public/early_masonry.js`](public/early_masonry.js) |
+| 홈·피드·검색 | [`src/app/page.tsx`](src/app/page.tsx), [`src/app/_components/MasonryFeed.tsx`](src/app/_components/MasonryFeed.tsx), [`src/app/product/_comonent/`](src/app/product/_comonent/), [`src/app/api/product/route.ts`](src/app/api/product/route.ts) |
+| 상품 등록·미디어·수정 | [`src/app/upload/_component/`](src/app/upload/_component/), [`src/app/api/product/init/route.ts`](src/app/api/product/init/route.ts), [`src/app/api/product/[productId]/setting/route.ts`](<src/app/api/product/[productId]/setting/route.ts>) |
+| 상품 상세·모달·구매 | [`src/app/product/[id]/`](<src/app/product/[id]/>), [`src/app/@modal/(.)product/[id]/`](<src/app/@modal/(.)product/[id]/>), [`src/app/api/product/[productId]/`](<src/app/api/product/[productId]/>), [`src/app/purchases/`](src/app/purchases/) |
+| Board 목록·상세·작성·댓글 | [`src/app/board/`](src/app/board/), [`src/app/api/board/`](src/app/api/board/), [`src/app/api/chat/`](src/app/api/chat/) |
+| 공개 프로필·계정 설정·아바타 | [`src/app/profile/`](src/app/profile/), [`src/app/api/user/`](src/app/api/user/), [`src/libs/profileAvatar.ts`](src/libs/profileAvatar.ts) |
+| 인증·OAuth·세션 갱신 | [`src/libs/server/auth.ts`](src/libs/server/auth.ts), [`src/app/api/auth/`](src/app/api/auth/), [`src/app/api/oauth/`](src/app/api/oauth/), [`src/middleware.ts`](src/middleware.ts), [`src/libs/client/axiosIntercepotr.ts`](src/libs/client/axiosIntercepotr.ts) |
+| DB·정리·재처리 | [`prisma/`](prisma/), [`src/libs/server/`](src/libs/server/), [`src/app/api/cron/`](src/app/api/cron/), [`scripts/`](scripts/) |
+| main/DLQ Lambda | [`.superpowers/sdd/2026-11-17-board-edit-and-deletion-policy/lambda-main-updated.mjs`](.superpowers/sdd/2026-11-17-board-edit-and-deletion-policy/lambda-main-updated.mjs), [`lambda-dlq-updated.mjs`](.superpowers/sdd/2026-11-17-board-edit-and-deletion-policy/lambda-dlq-updated.mjs). 같은 폴더의 `dlq-lambda-current-code.md`는 이전 복사본이다. |
+| 설계 기록·로컬 검증 | [`docs/superpowers/`](docs/superpowers/), [`.superpowers/sdd/`](.superpowers/sdd/), [Jest 설정](jest.config.ts), [`src/mocks/`](src/mocks/) |
+
+로컬 인벤토리에는 `src`의 TS/TSX/JS 파일 **262개**, Route Handler 파일 **43개**, `page.tsx` **22개**, 테스트 파일 **8개**, SQL 마이그레이션 **16개**가 있다. 페이지 파일 개수에는 병렬 모달도 포함된다.
+
+## 4. Next.js ↔ Lambda 계약과 환경변수
+
+### HTTP와 SQS
+
+| 인터페이스 | 현재 계약 |
+| --- | --- |
+| 업로드 티켓 | `POST /api/product/init`의 입력은 `{fileInfos: [{name, ext}]}`, 응답은 `{ok, tickets: [{url, fields, tempUrl}]}`. 이 응답의 `tempUrl`은 **`temp/`를 뺀 키**다. |
+| 업로드 등록 | Product `POST /api/product`의 핵심 필드는 `title, description, hashtag, productAuth, ratio, tempKey`이며 `tempKey`에 **`temp/`를 포함**한다. Board `POST /api/board`는 `title, description, hashtags, category, urls: [{url}]`이며 `url`은 **접두사 없는 키**다. |
+| 업로드 이벤트 | `{feenId: number, tableType: 'PRODUCT' 또는 'BOARD', tempKeys: [{boardImageId: {id: number}, tempUrl: string}]}`. SQS에서 `tempUrl`은 **`temp/`를 포함**한다. `boardImageId.id`는 BoardImage ID이고 Product 메시지에서는 Product ID를 채운다. 발행 코드는 `operation`을 생략한다. main과 DLQ는 명시적인 `PROCESS_IMAGES`도 허용하며 DLQ는 구형 단일 `tempKey`를 읽는다. |
+| 이미지·아바타 객체 정리 | `{operation: 'DELETE_ASSETS', jobId, baseKeys: string[], temporaryKeys: string[], profileKeys?: string[]}`. `baseKeys`는 접두사 없이 전달하고 Lambda가 원본·파생 경로를 계산한다. 나머지는 지정 범위의 전체 객체 키를 받는다. |
+| Board 전체 삭제 | `{operation: 'DELETE_BOARD', boardId: number}`. Lambda가 DB에서 이미지 키·상태를 다시 조회한다. |
+| 아바타 처리 | `{operation: 'PROCESS_PROFILE_IMAGE', jobId: string}`. 경로·revision은 DB 작업을 기준으로 한다. 완료 RPC는 `finish_user_avatar_job(p_job_id, p_image_url, p_error)`다. |
+| SQS 런타임 | Lambda는 `event.Records[].body`를 JSON으로 읽고 `{batchItemFailures: [{itemIdentifier: messageId}]}`를 반환한다. 배포 기록에는 main 이벤트 소스의 **ReportBatchItemFailures 활성화**, DLQ 쪽 **비활성화**가 명시되어 있다. 문서대로면 DLQ의 잡힌 오류는 로그·DB 기록을 시도한 뒤 소비되며, 호출 자체가 실패하면 재전달될 수 있다. AWS SQS 이벤트 매핑은 중복 처리가 가능하다. [AWS SQS 이벤트 소스 문서](https://docs.aws.amazon.com/lambda/latest/dg/with-sqs.html) |
+
+공용 TypeScript 이벤트 패키지는 없다. Next.js에서 Prisma 타입과 일부 로컬 Zod/TS 타입을 사용하고, Lambda는 별도 JavaScript 검사와 Supabase 테이블·RPC 이름을 사용한다. 따라서 **JSON 필드와 S3 키 규칙**, **DB 모델·문자열 상태**가 실질적인 공유 계약이다. `Product.status`와 `BoardImage.status`의 처리 상태, `Product.saleStatus`의 공개·판매 상태, `ProductVersion.status`의 버전 상태, `Board.deletionStatus`는 각각 별도로 해석해야 한다. 특히 `feenId` 철자, 키 접두사, `BoardImage` ID 의미를 변경하려면 양쪽 소비자를 함께 점검한다.
+
+### 환경변수
+
+| 범위 | 이름과 용도 |
+| --- | --- |
+| Next.js DB | `DATABASE_URL`은 Prisma 접속, `DIRECT_URL`은 Prisma 직접 연결 설정. 실제 pooler 사용 방식이나 연결 한도는 미확인이다. |
+| Next.js AWS | `AWS_REGION`, `AWS_S3_BUCKET_NAME`, `AWS_SQS_QUEUE_URL`. 구형 R2 업로드에는 `NEXT_R2_S3_CLIENT_ENDPOINT`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` 참조도 남아 있다. |
+| Next.js 인증·운영 | `ACCESS_TOKEN_SECRET`, `REFRESH_TOKEN_SECRET`, `EXPRESS_BACKEND_URL`, `ACCOUNT_ID_HMAC_SECRET`, `ACCOUNT_DELETION_GRACE_PERIOD_MS`, `CRON_SECRET`, `KAKAO_ADMIN_KEY`, `EMAIL_SERVICE`, `EMAIL_USER`, `EMAIL_PASSWORD`. |
+| Next.js 공개 설정 | `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_KAKAO_CLIENT_ID`, `NEXT_PUBLIC_KAKAO_REDIRECT_URI`. 코드에 `NEXT_PUBLIC_KAKAO_CLIENT_SECRET` 참조가 있어 서버 전용 이름으로 이전하고 배포물 노출 여부를 점검할 필요가 있다. [Next.js 환경변수 문서](https://nextjs.org/docs/14/app/building-your-application/configuring/environment-variables) |
+| main·DLQ 공통 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `BUCKET_NAME`. `SOURCE_PREFIX`, `TARGET_474_PREFIX`, `TARGET_736_PREFIX`의 기본값은 각각 `original/`, `474x/`, `736x/`다. 서버·다운로드·CDN 경로 일부가 이 기본값을 하드코딩하므로 Lambda 변수만 바꾸면 경로가 어긋날 수 있다. |
+| main 추가 | `PROFILE_IMAGE_CDN_URL`. 미설정 시 코드 내 CloudFront origin을 사용한다. 앱의 `AWS_S3_BUCKET_NAME`과 Lambda의 `BUCKET_NAME`은 같은 대상 버킷을 가리키도록 구성해야 한다. |
+
+11월 17일 작업 기록은 사용자가 **Board 정상 삭제와 실패 상태 기록**을 확인했다고 명시한다. 당시 Board 재전송 경로에는 자동 스케줄러를 연결하지 않는 것으로 적혀 있다. 11월 30일 프로필 사진 작업 기록은 해당 작업에서 DB 마이그레이션과 AWS 배포를 실행하지 않았다고 명시한다. 현 운영 설정과 소스 버전은 배포 환경에서 확인해야 한다. [Board 작업 기록](.superpowers/sdd/2026-11-17-board-edit-and-deletion-policy/progress.md) · [프로필 사진 작업 기록](.superpowers/sdd/2026-11-30-profile-image-management/progress.md)
+
+## 5. 잠재적 병목과 정합성 이슈
+
+| 우선순위 | 코드에서 확인한 현상과 영향 |
+| --- | --- |
+| 높음 | **Board 상세 GET의 읽기·쓰기 결합.** 동일 게시물의 `viewCount` 행에 쓰기가 집중된다. 상세 SSR·조회·폴링이 전체 댓글을 포함하므로 댓글 수에 따라 응답이 커지고, 댓글 전용 API와 중복 전송된다. 처리 중 2초 폴링도 조회수를 올린다. |
+| 높음 | **업로드의 DB 커밋과 큐 발행 사이 공백.** 일반 업로드의 발행 누락·프로세스 종료는 처리 상태나 임시 객체를 남길 수 있다. Product 생성의 레코드 쓰기는 여러 작업으로 나뉘고 Board 생성은 이미지가 0장이어도 빈 업로드 메시지를 발행하지만 main은 빈 `tempKeys`를 거부한다. Board 이미지 정리 실패는 현재 `profileKeys` 필터가 있는 storage-cleanups 재전송 API의 대상 범위도 확인해야 한다. |
+| 높음 | **동시 중복 도착 시 파생본 정리 경쟁.** 같은 업로드를 두 작업이 모두 `PROCESSING`으로 읽고 같은 키에 쓰는 경우, 조건부 DB 갱신에서 진 작업의 분기가 승자가 참조 중인 S3 결과물을 삭제할 수 있다. 소스가 보장하는 중복 전달 특성상 상태 확인과 객체 삭제의 경계를 검토해야 한다. [AWS SQS 이벤트 소스 문서](https://docs.aws.amazon.com/lambda/latest/dg/with-sqs.html) |
+| 높음 | **디코딩과 이미지 수명 주기.** 일반 이미지 처리에서는 객체 전체를 버퍼로 만들고 이미지별로 통계·LQIP·두 번의 인코딩·원본 복사를 수행한다. SQS 배치의 레코드는 순차, Board 한 레코드의 이미지는 병렬이다. 일반 이미지에 아바타와 같은 명시적인 픽셀·프레임 한도가 없고 LQIP는 Board에도 계산되지만 저장하지 않는다. 버킷 내 임시/파생/철회 상품별 잔존량은 별도 계측이 필요하다. |
+| 중간 | **일반 AVIF 경로의 형식 불일치.** 로컬 Sharp 0.33.5에서 생성한 소형 AVIF는 `metadata().format='heif'`, `compression='av1'`을 반환했다. 아바타 핸들러는 이를 허용하지만 일반 핸들러의 허용 목록은 `avif`만 포함해, 같은 디코더 동작을 하는 Lambda에서는 정상 AVIF가 실패할 수 있다. Lambda 번들·배포 구성은 별도 확인한다. |
+| 중간 | **목록·검색·브라우저 비용.** 홈/프로필의 ID 커서에는 명시적인 정렬이 없고 Board 정렬에는 ID 타이브레이커가 없다. Board는 매 페이지 count와 offset, 상품 검색은 제목 부분 일치를 수행한다. 피드 가상화 후에도 누적된 카드 배열과 위치·노출 범위 계산이 남는다. 검색은 이전 이미지 경로와 우선 로딩을 사용한다. |
+| 중간 | **캐시와 응답 스키마.** 여러 SSR 화면이 Route Handler를 HTTP로 다시 부른다. Board·상품 상세는 `no-store`이고 홈 fetch에는 태그가 있지만 명시적 태그 무효화 사용은 확인되지 않았다. Board 목록 타입의 `data`와 실제 응답의 `boards`, `BoardPostList`의 데이터 존재 전제, 구형 `id/search`와 현재 `page` 계약이 어긋나는 지점은 기능 변경 시 주의한다. |
+| 중간 | **인증과 DB 연결 비용.** 보호 API는 서명 검사 외에 사용자 DB 읽기가 있고, `GET /api/user`는 상세 계정 조회와 최신 아바타 작업 조회를 추가한다. 로컬 refresh `Map`은 프로세스 재시작·수평 확장·Express 위임과 일관성이 맞지 않을 수 있다. Supabase 연결 수는 Next 인스턴스·Prisma 풀에, Lambda의 DB 동시 호출량은 큐 처리 동시성에 영향을 받는다. |
+
+근거 [Board 상세 API](<src/app/api/board/[boardId]/route.ts>) · [Product 목록/생성 API](src/app/api/product/route.ts) · [main Lambda](.superpowers/sdd/2026-11-17-board-edit-and-deletion-policy/lambda-main-updated.mjs) · [스토리지 재전송](src/app/api/cron/storage-cleanups/route.ts)
+
+## 6. 보안 검토
+
+**결론. 현재 체크아웃에는 공개 운영 전에 수정 우선순위가 높은 문제가 있다.** 긍정적인 부분은 주요 변경 API의 소유권 확인, bcrypt, 목적 제한이 있는 재인증 증명, Pro 구매 권한의 DB 제약, 서명 URL, 아바타의 Origin·작업 소유권 확인과 변환 제한이다. 주요 게시판·상품 HTML 렌더링에서 `sanitize-html` 사용도 확인했다.
+
+| 우선순위 | 정적 검토 결과 | 후속 변경에서의 기준 |
+| --- | --- | --- |
+| P0 | **결제 자격증명과 코인 충전.** `/api/pay`에 PortOne 자격증명이 하드코딩되어 있다. 현재 구현은 외부 결제 조회 결과의 금액을 비교하지만 결제 완료 상태, 본인 주문과의 결속, 중복 충전 방지가 확인되지 않는다. `PayDetail`에 외부 결제 식별자 유니크 제약도 확인되지 않는다. | 노출 가능 키를 교체하고 서버 비밀로 보관한다. 서버 생성 주문·사용자·외부 결제 ID·정산 상태를 검증한 뒤, 동일 결제의 적립이 DB 트랜잭션에서 한 번만 반영되도록 한다. |
+| P0 | **로그에 인증 정보와 개인정보.** `checkAuth`는 쿠키·헤더 access token을 출력한다. 프로필 SSR은 쿠키 객체를, 홈 SSR은 이메일 등 사용자 응답을, Kakao 경로는 OAuth 코드와 사용자 정보를 로그에 남긴다. | 토큰·쿠키·OAuth 코드·개인정보를 로그에서 제거한다. 해당 경로를 운영했다면 접근 권한·보존 로그·로그 노출 범위를 확인한다. |
+| P0 | **비밀번호 찾기 증명의 권한 범위.** `/api/find`는 이메일용으로 일반 access token과 같은 서명 경로를 사용한다. `createAccessToken`은 `purpose`를 포함하지 않고 `checkAuth`도 `type`으로 이를 구분하지 않는다. 이 증명이 유출되면 유효 기간 내 일반 보호 API에서 인증 정보로 처리될 수 있다. | 비밀번호 재설정은 일회용·목적 제한·만료가 있는 별도 증명으로 처리하고, 일반 API는 세션용 증명만 허용한다. |
+| P0 | **지원 종료된 Next.js 버전.** manifest와 lockfile 모두 14.2.14다. 공식 보안 공지의 App Router DoS 수정은 14.2.35에 들어갔으며 지원 정책상 14.x는 지원 종료 상태다. | 패치된 지원 버전으로 이전하고 로그인·모달·SSR·미들웨어 회귀를 확인한다. [공식 보안 공지](https://nextjs.org/blog/security-update-2025-12-11) · [지원 정책](https://nextjs.org/support-policy) |
+| P1 | **일반 업로드 검증과 소유권.** 일반 티켓은 로그인·길이·MIME 접두사를 제한하지만 파일 수·확장자 허용 목록·요청 제한이 보이지 않는다. 등록·수정은 전달받은 임시 키가 실제로 그 사용자에게 발급됐는지 확인하지 않는다. 레거시 R2 멀티파트 라우트도 활성이다. | 아바타처럼 사용자 소유 티켓·키·만료·완료 상태를 서버에서 연결한다. 픽셀·프레임·파일 수·라우트별 요청 한도와 레거시 경로의 노출 필요성을 검토한다. |
+| P1 | **세션과 OAuth 정책 분산.** 로그인 BFF·미들웨어 쿠키와 공통 쿠키 함수의 옵션이 다르다. 일반 Kakao 로그인 시작에는 세션에 묶인 `state` 사용이 보이지 않는다. 재인증 경로에는 서명된 목적별 `state`가 있다. `NEXT_PUBLIC_KAKAO_CLIENT_SECRET` 이름도 관리 대상이다. 로그인·복구·티켓·조회수에 대한 앱 레벨 요청 제한은 확인하지 못했다. | 쿠키 발급·회전·폐기 저장소를 일관화하고 일반 OAuth 왕복도 세션에 결속한다. 배포 번들·로그에 비밀이 포함되는지 확인하고 인증·업로드·공개 쓰기 경로의 남용 방어를 검증한다. |
+| 배포 확인 | **공개 스토리지와 DB 권한.** Pro 원본 보호는 S3 직접 접근, CloudFront behavior, 원본 OAC 접근 범위와 함께 검증해야 한다. Lambda의 service-role 키는 높은 권한이고 실제 Supabase RLS·테이블 grants·S3/IAM·SQS 외부 발행 권한은 저장소만으로 판단할 수 없다. 아바타 RPC는 마이그레이션에서 공개 권한을 회수하고 `service_role`에 실행을 허용한다. | `original/`·`temp/`의 공개 접근 차단, 파생·아바타만 공개, 웹·워커 역할과 큐 발행자 최소 권한, 운영 DB의 RLS/권한 설정을 확인한다. |
+
+근거 [결제 처리](src/app/api/pay/route.ts) · [계정 찾기](src/app/api/find/route.ts) · [JWT 검증](src/libs/server/auth.ts) · [Kakao OAuth](src/app/api/oauth/kakao/route.ts) · [Prisma 스키마](prisma/schema.prisma) · [아바타 RPC 권한](prisma/migrations/20261130120000_profile_image_management/migration.sql)
+
+## 7. 수치 기반 최적화
+
+### 부하 산정 예시
+
+**가정.** DAU **10,000명**, 1인 **2세션/일**, 세션당 홈 카드 **60개**, Board 목록 평균 **0.5페이지**, 일반 Product 상세 **1회**, 검색은 세션의 **25%**에서 **2페이지**. 일일 업로드 게시물은 DAU의 **1%**로 두고 Product **80건**과 Board **20건**으로 가정한다. Board마다 이미지 **3장**이다. 최대 시간대의 순간 피드 RPS는 일평균의 **10배**로 놓는다.
+
+| 부하 | 가정에 따른 산정 |
+| --- | --- |
+| 홈 피드 API | `10,000 × 2 × ceil(60 ÷ 6)` = **200,000회/일**, 평균 **2.31 RPS**, 가정 피크 **23.1 RPS**. DAU 100,000명에서 패턴이 같으면 **200만 회/일**, 피크 **231 RPS**다. 캐시 적중, 추가 빈 페이지, 재조회는 기본 계산에서 제외했다. |
+| Board 목록·검색 | Board 목록 **10,000회/일**, count와 목록 조회 각각 **10,000회/일**의 논리적 DB 작업. 검색 **10,000회/일**. SQL 문 수와 지연은 ORM 관계 로딩·실행 계획에서 따로 확인한다. |
+| 상품 상세·조회수 | 상세 **20,000회/일**과 일반 상세 페이지에서 조회수 쓰기 최대 **20,000회/일**. 동일 상품에 집중되는 피크, 모달과 일반 상세의 진입 비율, 재조회는 별도 측정한다. |
+| 이미지 전송량 | 카드 **120만 장/일**이 각 1회 내려오고 474px 파일 크기를 평균 **80 kB**로 가정하면 클라이언트로 **96 GB/일**이다. 바이트 적중률 **95%**면 같은 단순 모델의 origin 전송량은 **4.8 GB/일**이다. 상세·프로필 사진·브라우저 캐시·HTTP 오버헤드는 산정 범위 밖이다. |
+| 업로드·변환 | 정상 첫 처리 기준 **100 SQS 메시지**, 이미지 **140장**, 원본·파생 최종 객체 **420개/일**. 워커에서 S3 Get + Copy + Put 2회는 **560회/일**이고, 성공한 메시지별 임시 키 일괄 삭제가 여기에 약 **100회/일** 추가된다. 브라우저의 S3 업로드 140회, 재처리와 정리 메시지는 별도다. |
+| 처리 상태 폴링 | 2초 폴링의 활성 화면 **100개**가 동시에 대기하면 **50 RPS**가 추가된다. 지속 시간이 **20초**라면 화면당 약 **10회**를 추가 요청한다. Board 상세라면 조회수 쓰기도 그만큼 늘 수 있다. |
+
+### 측정 순서와 변경 판단
+
+| 순서 | 지금 계측할 값 | 수치가 뒷받침할 때의 변경 |
+| --- | --- | --- |
+| 1. Board 상세·조회수 | 상세 GET 요청 수와 SSR/폴링 비중, 쿼리별 p95, 인기 Board 행의 잠금 대기, 댓글 0·100·1,000건에서 응답 바이트 비교. | 상세 API에서 전체 댓글 반환을 빼고 3개씩 읽는 기존 API를 사용한다. 조회수 기록을 읽기와 분리하고, 인기글 쓰기 경합이 관측되면 중복 제거·배치 집계를 검토한다. |
+| 2. 홈·검색·Board 목록 | API RPS·p50/p95/p99·오류율, SSR TTFB, 공용/개인화 응답 수, 상품 검색어 길이별 실행 계획과 버퍼 읽기, Board 페이지 **1/100/1,000**의 count·offset 비용. | 결정적인 정렬과 응답 `nextCursor`로 중복·빈 페이지 요청을 줄인다. 홈의 공용 데이터는 승인된 최신성 범위에서 캐시하거나 SSR의 자체 HTTP 홉을 줄인다. Board가 깊은 페이지에서 느려지면 **`(deletionStatus, createdAt, id)`**와 번호 이동 UX의 관계를 검토하고, 조인·삭제 계획에서 비용이 크면 **`BoardImage(boardId)`** 후보를 시험한다. 제목 부분 검색이 지배적이면 실제 한국어 검색 분포로 **`pg_trgm`**과 응답량을 비교한다. [PostgreSQL pg_trgm 문서](https://www.postgresql.org/docs/current/pgtrgm.html) |
+| 3. 이미지와 CDN | 포맷별 474/736 응답 p50/p95 바이트, CDN 적중률·origin 요청, URL의 `w/q` 조합 수, 모바일 p75 LCP와 검색 카드의 로딩·404 비율. | 동일 파생 객체에 `w/q`가 캐시만 분할하면 cache policy 또는 URL을 단순화한다. LQIP가 쓰이지 않으면 피드 응답에서 제외했을 때 바이트를 비교한다. 모바일 이미지 비용이 크면 파일 포맷과 474/736 폭을 실제 화면 분포로 결정한다. [CloudFront 캐시 키 문서](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/controlling-the-cache-key.html) |
+| 4. 워커 용량과 실패율 | 게시 요청→`READY` p50/p95, SQS 가장 오래된 메시지 나이·대기 건수, DLQ 유입·재처리 수, Lambda duration·memory·timeout, Supabase 요청률. 포맷과 **파일 크기 + 입력 픽셀 수**, Board 1장/3장, 신규/재전송을 구분한다. | 측정한 처리량으로 메모리와 SQS 동시성 상한을 조정한다. 느린 변환이 삭제 작업까지 밀어내면 큐 분리를 검토한다. 발행 공백·동시 중복 위험은 작업 기록과 멱등 처리부터 정리한다. |
+| 5. 인증과 브라우저 | 세션 갱신 실패율·중복 호출, 로그인 RPS와 bcrypt 시간, Prisma 풀 대기·DB 연결 수, 피드 **60/300/1,000** 카드에서 DOM 수·메모리·스크롤 작업 시간. | 인증 경로와 공유 세션 저장 방식을 먼저 정리한다. 사용자 상태 확인의 의미를 보존하면서 중복 조회를 줄이고, 목록이 길어질 때 레이아웃 계산·캐시 페이지 보관 범위를 조정한다. [Supabase PostgreSQL 연결 문서](https://supabase.com/docs/guides/database/connecting-to-postgres) |
+
+향후 용량 질문에서는 **DAU, 세션/일, 사용자당 조회 수, 피크 집중도, 동시 폴링 수, 데이터 행 수, 이미지 바이트·픽셀 분포, 허용 지연**을 입력으로 삼는다. 운영 수치가 확보되면 같은 부하에서 API·DB·CDN·SQS 지표를 함께 비교해 어느 계층이 먼저 한계에 도달하는지 판단한다.
+
+## 8. 프로젝트에 대한 인상
+
+이미지 중심 서비스의 비용 구조를 초기에 잘 잡았다. 브라우저가 S3로 직접 보내고 Lambda가 변환을 맡으므로 웹 요청이 파일 처리 시간에 묶이지 않는다. Pro 구매를 상품 자체와 분리된 버전 권한으로 저장한 점도 이미지 교체·판매 철회 이후 기존 구매자의 접근 정책을 표현하기 좋다. 최근 아바타의 revision과 RPC는 기존 업로드 경로보다 상태 전환과 재처리의 조건이 명확하다.
+
+현재 가장 큰 부담은 기능 수보다 기능이 공유하는 경계에 있다. 조회수와 읽기가 묶인 Board 상세, 일반 업로드의 발행·중복 처리, 여러 세션 경로에서 같은 사건이 다르게 처리된다. 운영 전에는 결제·인증 문제를 먼저 다루고, 성능 개선은 Board 상세와 모바일 이미지 전송에서 실제 수치를 잡으면 우선순위가 가장 빨리 드러날 것으로 본다.

@@ -1,4 +1,4 @@
-import { checkAuth } from '@libs/server/auth';
+import { checkActiveSession } from '@libs/server/userAccount';
 import {
   getProductPurchaseInfo,
   ProductPurchaseError,
@@ -46,7 +46,7 @@ const errorResponse = (error: unknown) => {
 };
 
 export async function GET(request: NextRequest, { params }: Props) {
-  const auth = await checkAuth();
+  const auth = await checkActiveSession();
   if (auth.checkError || !auth.userId) {
     return NextResponse.json(
       { ok: false, message: '로그인이 필요합니다.' },
@@ -77,7 +77,7 @@ export async function GET(request: NextRequest, { params }: Props) {
 }
 
 export async function POST(request: NextRequest, { params }: Props) {
-  const auth = await checkAuth();
+  const auth = await checkActiveSession();
   if (auth.checkError || !auth.userId) {
     return NextResponse.json(
       { ok: false, message: '로그인이 필요합니다.' },
@@ -125,6 +125,7 @@ export async function POST(request: NextRequest, { params }: Props) {
   try {
     const result = await purchaseProductVersion({
       userId: Number(auth.userId),
+      sessionVersion: auth.sessionVersion,
       productId,
       productVersionId,
       paymentType: body.paymentType as ProductPaymentType,

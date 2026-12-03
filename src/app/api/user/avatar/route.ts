@@ -2,9 +2,10 @@ import { S3Client } from '@aws-sdk/client-s3';
 import { createPresignedPost } from '@aws-sdk/s3-presigned-post';
 import { v4 as uuidv4 } from 'uuid';
 import client from '@libs/server/client';
+import { checkAuth } from '@libs/server/auth';
 import {
-  getAuthenticatedAccount,
-  isActiveAccount
+  isActiveSessionAccount,
+  sessionAccountSelect
 } from '@libs/server/userAccount';
 import {
   createStorageCleanupJob,
@@ -23,22 +24,16 @@ const IMAGE_TYPES = {
 
 type SupportedImageType = keyof typeof IMAGE_TYPES;
 
-const getActiveUserId = async () => {
-  const { auth, user } = await getAuthenticatedAccount();
-  if (auth.checkError || !auth.userId || !user || !isActiveAccount(user))
-    return null;
-  return Number(auth.userId);
-};
-
 export async function POST(request: NextRequest) {
   if (request.headers.get('origin') !== request.nextUrl.origin)
     return NextResponse.json({ ok: false }, { status: 403 });
-  const userId = await getActiveUserId();
-  if (!userId)
+  const auth = await checkAuth();
+  if (auth.checkError)
     return NextResponse.json(
       { ok: false, message: '로그인이 필요합니다.' },
       { status: 401 }
     );
+  const userId = Number(auth.userId);
 
   let contentType: SupportedImageType;
   try {
@@ -69,19 +64,12 @@ export async function POST(request: NextRequest) {
         where: { id: userId },
         select: {
           id: true,
-          delete: true,
-          deletedAt: true,
-          deletionStatus: true,
+          ...sessionAccountSelect,
           profileImageKey: true,
           avatarRevision: true
         }
       });
-      if (
-        !user ||
-        user.delete ||
-        user.deletedAt ||
-        user.deletionStatus !== 'ACTIVE'
-      )
+      if (!isActiveSessionAccount(user, auth.sessionVersion))
         throw new Error('ACCOUNT_NOT_ACTIVE');
 
       const revision = user.avatarRevision + 1;
@@ -145,12 +133,13 @@ export async function POST(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   if (request.headers.get('origin') !== request.nextUrl.origin)
     return NextResponse.json({ ok: false }, { status: 403 });
-  const userId = await getActiveUserId();
-  if (!userId)
+  const auth = await checkAuth();
+  if (auth.checkError)
     return NextResponse.json(
       { ok: false, message: '로그인이 필요합니다.' },
       { status: 401 }
     );
+  const userId = Number(auth.userId);
 
   try {
     const cleanupJob = await client.$transaction(async (tx) => {
@@ -159,19 +148,12 @@ export async function DELETE(request: NextRequest) {
         where: { id: userId },
         select: {
           id: true,
-          delete: true,
-          deletedAt: true,
-          deletionStatus: true,
+          ...sessionAccountSelect,
           profileImageKey: true,
           avatarRevision: true
         }
       });
-      if (
-        !user ||
-        user.delete ||
-        user.deletedAt ||
-        user.deletionStatus !== 'ACTIVE'
-      )
+      if (!isActiveSessionAccount(user, auth.sessionVersion))
         throw new Error('ACCOUNT_NOT_ACTIVE');
 
       const pendingJobs = await tx.userAvatarJob.findMany({

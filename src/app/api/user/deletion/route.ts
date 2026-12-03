@@ -107,7 +107,8 @@ export async function POST(request: NextRequest) {
           id: user.id,
           delete: false,
           deletionStatus: 'ACTIVE',
-          deletedAt: null
+          deletedAt: null,
+          sessionVersion: auth.sessionVersion
         },
         data: {
           deletionStatus: 'PENDING',

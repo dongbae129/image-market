@@ -1,224 +1,123 @@
-import { createAccessToken } from '@libs/server/auth';
-
-import { createTransport } from 'nodemailer';
+import { randomBytes } from 'crypto';
 import client from '@libs/server/client';
+import { createEmailTransport } from '@libs/server/emailTransport';
+import {
+  createPasswordResetUrl,
+  hashRecoveryValue,
+  passwordRecoveryFingerprint,
+  RECOVERY_LINK_TTL_MS,
+  RECOVERY_RESEND_MS
+} from '@libs/server/accountRecovery';
+import { normalizeSignupEmail } from '@libs/server/signupEmail';
+import { isActiveAccount } from '@libs/server/userAccount';
 import { NextRequest, NextResponse } from 'next/server';
 
-const getEmailContent = (email: string, token: string) => {
-  const emailContent = `<!DOCTYPE html>
-<html lang="ko">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>계정 찾기</title>
-</head>
-<body style="margin: 0; padding: 0; font-family: Arial, sans-serif;">
-    <table cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width: 600px; margin: 0 auto;">
-        <tr>
-            <td align="center" style="padding: 20px;">
-                <img src="https://localhost:3000/localimages/emptyuser.png" alt="User Icon" width="48" height="48" style="display: block;">
-            </td>
-        </tr>
-        <tr>
-            <td align="center">
-                <h1 style="font-size: 24px; color: #333333;">계정찾기</h1>
-            </td>
-        </tr>
-        <tr>
-            <td style="padding: 20px;">
-                <p style="margin: 0 0 15px; font-size: 16px; color: #666666;">
-                    아이디: <strong>${email}</strong>
-                </p>
-                <p style="margin: 0 0 20px; font-size: 16px; color: #666666;">
-                    비밀번호 변경을 원하시면 아래 링크를 통해 변경하실 수 있습니다.
-                </p>
-            </td>
-        </tr>
-        <tr>
-            <td align="center" style="padding: 0 20px 20px;">
-                <a href="https://localhost:3000/user/password?key=${token}" style="background-color: #4CAF50; border: none; color: #ffffff; padding: 15px 32px; text-align: center; text-decoration: none; display: inline-block; font-size: 16px; margin: 4px 2px; cursor: pointer;">
-                    비밀번호 변경하기
-                </a>
-            </td>
-        </tr>
-    </table>
-</body>
-</html>`;
-  return emailContent;
-};
-export const POST = async (req: NextRequest) => {
-  const searchParams = req.nextUrl.searchParams;
-  const emailQuery = searchParams.get('email');
+export async function POST(request: NextRequest) {
+  if (request.headers.get('origin') !== request.nextUrl.origin)
+    return NextResponse.json({ ok: false }, { status: 403 });
 
-  if (!emailQuery) {
+  const body = await request.json().catch(() => null);
+  const email = normalizeSignupEmail(body?.email);
+  const kind = body?.mode;
+  if (!email || (kind !== 'id' && kind !== 'password'))
     return NextResponse.json(
-      {
-        ok: false,
-        message: 'input email'
-      },
-      {
-        status: 404
-      }
+      { ok: false, message: '이메일 주소와 요청 유형을 확인해주세요.' },
+      { status: 400 }
     );
-  }
-  const user = await client.user.findUnique({
-    where: {
-      email: emailQuery
-    }
-  });
-  if (!user)
-    return NextResponse.json(
-      {
-        ok: false,
-        message: 'not exist user'
-      },
-      {
-        status: 400
-      }
-    );
-  const token = createAccessToken(user.id, 1);
-  const emailContent = getEmailContent(emailQuery, token);
 
-  const transporter = createTransport({
-    //   service: 'gmail',
-    service: process.env.EMAIL_SERVICE,
-    auth: {
-      user: process.env.EMAIL_USER,
-      // pass: 'bsus ohqu nntf bjqn'
-
-      pass: process.env.EMAIL_PASSWORD
-    }
-  });
-
-  const mailOptions = {
-    //   from: 'dobaematest@gmail.com',
-    from: process.env.EMAIL_USER,
-    to: emailQuery,
-    subject: '[IMAGE-MARKET] 문의하신 계정 정보입니다.',
-    html: emailContent
-  };
+  const accepted = () => NextResponse.json({ ok: true });
   try {
-    const mailtest = await transporter.sendMail(mailOptions, (error) => {
-      if (error) {
-        console.error(error);
-      } else {
-      }
+    const account = await client.user.findFirst({
+      where: { email: { equals: email, mode: 'insensitive' } },
+      select: { id: true }
     });
-    console.log(mailtest, 'mailtest');
-    return NextResponse.json({
-      ok: true
+    if (!account) return accepted();
+
+    const token = kind === 'password' ? randomBytes(32).toString('hex') : null;
+    const delivery = await client.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${account.id} FOR UPDATE`;
+      const user = await tx.user.findUnique({
+        where: { id: account.id },
+        select: {
+          email: true,
+          delete: true,
+          deletionStatus: true,
+          deletedAt: true,
+          localUser: { select: { memId: true, password: true } }
+        }
+      });
+      if (
+        !user ||
+        !isActiveAccount(user) ||
+        !user.localUser ||
+        normalizeSignupEmail(user.email) !== email
+      )
+        return null;
+      const key = { userId: account.id, kind };
+      const previous = await tx.accountRecoveryRequest.findUnique({
+        where: { userId_kind: key },
+        select: { sentAt: true }
+      });
+      const sentAt = new Date();
+      if (
+        previous &&
+        sentAt.getTime() - previous.sentAt.getTime() < RECOVERY_RESEND_MS
+      )
+        return null;
+
+      const resetUrl = token ? createPasswordResetUrl(request, token) : null;
+      const fields = {
+        sentAt,
+        expiresAt: new Date(sentAt.getTime() + RECOVERY_LINK_TTL_MS),
+        tokenHash: token ? hashRecoveryValue(token) : null,
+        passwordFingerprint: token
+          ? passwordRecoveryFingerprint(user.email, user.localUser.password)
+          : null
+      };
+      await tx.accountRecoveryRequest.upsert({
+        where: { userId_kind: key },
+        create: { ...key, ...fields },
+        update: fields
+      });
+      return {
+        to: user.email,
+        loginId: user.localUser.memId,
+        resetUrl,
+        sentAt
+      };
     });
+    if (!delivery) return accepted();
+
+    try {
+      await createEmailTransport().sendMail({
+        from: process.env.EMAIL_USER,
+        to: delivery.to,
+        subject:
+          kind === 'id'
+            ? '[Pinz] 로그인 아이디 안내'
+            : '[Pinz] 비밀번호 재설정',
+        text: delivery.resetUrl
+          ? `아래 링크에서 30분 이내에 새 비밀번호를 설정해주세요.\n\n${delivery.resetUrl}\n\n요청한 적이 없다면 이 메일을 무시해주세요.`
+          : `Pinz 로그인 아이디: ${delivery.loginId}\n\n요청한 적이 없다면 이 메일을 무시해주세요.`
+      });
+    } catch (error) {
+      await client.accountRecoveryRequest.deleteMany({
+        where: { userId: account.id, kind, sentAt: delivery.sentAt }
+      });
+      throw error;
+    }
+    return accepted();
   } catch (error) {
-    console.error(error, 'email fail');
+    console.error(
+      'Account recovery delivery failed:',
+      (error as { code?: string })?.code
+    );
     return NextResponse.json(
       {
         ok: false,
-        message: 'mail send fail'
+        message: '안내 메일을 보내지 못했습니다. 잠시 후 다시 시도해주세요.'
       },
-      {
-        status: 500
-      }
+      { status: 503 }
     );
   }
-};
-// const FindAccount = async (req: NextApiRequest, res: NextApiResponse) => {
-//   if (req.method === 'POST') {
-//     if (!req.body.email) {
-//       return res.status(404).json({
-//         ok: false,
-//         message: 'input email'
-//       });
-//     }
-//     const user = await client.user.findUnique({
-//       where: {
-//         email: req.body.email
-//       }
-//     });
-//     if (!user)
-//       return res.status(400).json({
-//         ok: false,
-//         message: 'not exist user'
-//       });
-//     const token = createAccessToken(user.id, 1);
-//     const emailContent = `
-//         <!DOCTYPE html>
-// <html lang="ko">
-// <head>
-//     <meta charset="UTF-8">
-//     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-//     <title>계정 찾기</title>
-// </head>
-// <body style="margin: 0; padding: 0; font-family: Arial, sans-serif;">
-//     <table cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width: 600px; margin: 0 auto;">
-//         <tr>
-//             <td align="center" style="padding: 20px;">
-//                 <img src="http://localhost:3000/localimages/emptyuser.png" alt="User Icon" width="48" height="48" style="display: block;">
-//             </td>
-//         </tr>
-//         <tr>
-//             <td align="center">
-//                 <h1 style="font-size: 24px; color: #333333;">계정찾기</h1>
-//             </td>
-//         </tr>
-//         <tr>
-//             <td style="padding: 20px;">
-//                 <p style="margin: 0 0 15px; font-size: 16px; color: #666666;">
-//                     아이디: <strong>${req.body.email}</strong>
-//                 </p>
-//                 <p style="margin: 0 0 20px; font-size: 16px; color: #666666;">
-//                     비밀번호 변경을 원하시면 아래 링크를 통해 변경하실 수 있습니다.
-//                 </p>
-//             </td>
-//         </tr>
-//         <tr>
-//             <td align="center" style="padding: 0 20px 20px;">
-//                 <a href="http://localhost:3000/user/password?key=${token}" style="background-color: #4CAF50; border: none; color: #ffffff; padding: 15px 32px; text-align: center; text-decoration: none; display: inline-block; font-size: 16px; margin: 4px 2px; cursor: pointer;">
-//                     비밀번호 변경하기
-//                 </a>
-//             </td>
-//         </tr>
-//     </table>
-// </body>
-// </html>
-//       `;
-
-//     const transporter = nodemailer.createTransport({
-//       //   service: 'gmail',
-//       service: process.env.EMAIL_SERVICE,
-//       auth: {
-//         user: process.env.EMAIL_USER,
-//         // pass: 'bsus ohqu nntf bjqn'
-
-//         pass: process.env.EMAIL_PASSWORD
-//       }
-//     });
-
-//     const mailOptions = {
-//       //   from: 'dobaematest@gmail.com',
-//       from: process.env.EMAIL_USER,
-//       to: req.body.email,
-//       subject: '[IMAGE-MARKET] 문의하신 계정 정보입니다.',
-//       html: emailContent
-//     };
-//     try {
-//       const mailtest = await transporter.sendMail(
-//         mailOptions,
-//         (error, info) => {
-//           if (error) {
-//             console.error(error);
-//           } else {
-//           }
-//         }
-//       );
-//       console.log(mailtest, 'mailtest');
-//       return res.json({
-//         ok: true
-//       });
-//     } catch (error) {
-//       return res.status(500).json({
-//         ok: false
-//       });
-//     }
-//   }
-// };
-// export default FindAccount;
+}

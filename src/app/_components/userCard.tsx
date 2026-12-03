@@ -85,23 +85,23 @@ const UserCard = () => {
         </Link>
       </div>
 
-      <div className="flex flex-[0.2] bg-slate-50 rounded font-bold justify-around">
-        <div className="">
-          <Link href={'/help/account'}>
-            <div className="block text-center text-sm">
-              <span className="w-full">계정찾기</span>
-            </div>
-          </Link>
-        </div>
-
-        <div className="">
-          <Link href={'/register'}>
-            <div className="profile_selection before:left-[-41px] block text-center relative text-sm">
-              <span className="w-full">회원가입</span>
-            </div>
-          </Link>
-        </div>
-      </div>
+      <nav
+        aria-label="계정 도움말"
+        className="flex items-center justify-center divide-x divide-slate-300 text-xs font-medium text-slate-600 sm:text-sm"
+      >
+        <Link href="/help?mode=id" className="px-2 hover:underline sm:px-3">
+          아이디 찾기
+        </Link>
+        <Link
+          href="/help?mode=password"
+          className="px-2 hover:underline sm:px-3"
+        >
+          비밀번호 찾기
+        </Link>
+        <Link href="/register" className="px-2 hover:underline sm:px-3">
+          회원가입
+        </Link>
+      </nav>
     </div>
   );
 };

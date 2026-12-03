@@ -63,6 +63,7 @@ export async function finalizeUserDeletion(
       data: { userId: null }
     });
     await tx.emailChangeRequest.deleteMany({ where: { userId: user.id } });
+    await tx.accountRecoveryRequest.deleteMany({ where: { userId: user.id } });
     await tx.localUser.deleteMany({ where: { userId: user.id } });
     await tx.socialUser.deleteMany({ where: { userId: user.id } });
     const pendingAvatars = await tx.userAvatarJob.findMany({

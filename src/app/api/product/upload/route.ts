@@ -9,8 +9,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import client from '@libs/server/client';
 import { dbNow, validateFormData } from '@libs/server/utils';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { checkAuth } from '@libs/server/auth';
-import { TokenPayload } from '@libs/server/utils';
+import { checkActiveSession } from '@libs/server/userAccount';
 import { nanoid } from 'nanoid';
 
 const endpoint = process.env.NEXT_R2_S3_CLIENT_ENDPOINT!;
@@ -44,8 +43,8 @@ const uploadImg = async (file: Buffer, fileName: string) => {
 };
 
 export const POST = async (request: NextRequest) => {
-  const auth = await checkAuth();
-  if (auth.checkError) {
+  const auth = await checkActiveSession();
+  if (auth.checkError || !auth.userId) {
     return NextResponse.json(
       {
         ok: false,
@@ -57,7 +56,7 @@ export const POST = async (request: NextRequest) => {
     );
   }
 
-  const userId = auth?.payload?.id;
+  const userId = Number(auth.userId);
   try {
     const form = await request.formData();
     const file = form.get('file') as File;

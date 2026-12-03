@@ -1,48 +1,53 @@
 import client from '@libs/server/client';
+import {
+  isCurrentSession,
+  type SessionClaims
+} from '@libs/server/sessionVersion';
 import { verify, JwtPayload } from 'jsonwebtoken';
 import { NextRequest, NextResponse } from 'next/server';
 
-export async function POST(request: NextRequest) {
-  let body: { accessToken?: unknown; refreshToken?: unknown };
+async function checkSessionToken(token: unknown, secret: string) {
+  if (typeof token !== 'string') return false;
+  let claims: JwtPayload & SessionClaims & { userId?: string; id?: number };
   try {
-    body = await request.json();
+    claims = verify(token, secret) as typeof claims;
   } catch {
-    return NextResponse.json({ active: false }, { status: 400 });
+    return false;
   }
-  let id = 0;
-  if (typeof body.accessToken === 'string') {
-    try {
-      const payload = verify(
-        body.accessToken,
-        process.env.ACCESS_TOKEN_SECRET
-      ) as JwtPayload & { userId?: string; purpose?: string };
-      if (payload.purpose) throw new Error('restricted token');
-      id = Number(payload.userId);
-    } catch {
-      /* try the refresh token below */
-    }
-  }
-  if (!Number.isSafeInteger(id) || id <= 0) {
-    try {
-      if (typeof body.refreshToken !== 'string')
-        throw new Error('missing token');
-      const payload = verify(
-        body.refreshToken,
-        process.env.REFRESH_TOKEN_SECRET
-      ) as JwtPayload & { userId?: string };
-      id = Number(payload.userId);
-    } catch {
-      return NextResponse.json({ active: false }, { status: 401 });
-    }
-  }
-  if (!Number.isSafeInteger(id) || id <= 0)
-    return NextResponse.json({ active: false }, { status: 401 });
+  if (claims.purpose !== undefined) return false;
+  const id = Number(claims.userId ?? claims.id);
+  if (!Number.isSafeInteger(id) || id <= 0) return false;
   const user = await client.user.findUnique({
     where: { id },
-    select: { delete: true, deletionStatus: true, deletedAt: true }
+    select: {
+      delete: true,
+      deletionStatus: true,
+      deletedAt: true,
+      sessionVersion: true
+    }
   });
-  const active = Boolean(
-    user && !user.delete && user.deletionStatus === 'ACTIVE' && !user.deletedAt
+  return Boolean(
+    user &&
+      !user.delete &&
+      user.deletionStatus === 'ACTIVE' &&
+      !user.deletedAt &&
+      isCurrentSession(claims, user.sessionVersion)
   );
-  return NextResponse.json({ active }, { status: active ? 200 : 423 });
+}
+
+export async function POST(request: NextRequest) {
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== 'object')
+    return NextResponse.json({ active: false }, { status: 400 });
+
+  const active =
+    (await checkSessionToken(
+      body.accessToken,
+      process.env.ACCESS_TOKEN_SECRET
+    )) ||
+    (await checkSessionToken(
+      body.refreshToken,
+      process.env.REFRESH_TOKEN_SECRET
+    ));
+  return NextResponse.json({ active }, { status: active ? 200 : 401 });
 }

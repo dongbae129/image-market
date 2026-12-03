@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { checkAuth } from '@libs/server/auth';
+import { isActiveSessionAccount, sessionAccountSelect } from '@libs/server/userAccount';
 import client from '@libs/server/client';
 import { NextRequest, NextResponse } from 'next/server';
 
@@ -25,13 +26,14 @@ export const POST = async (req: NextRequest) => {
     const dbUser = await client?.user.findUnique({
       where: {
         id
-      }
+      },
+      select: sessionAccountSelect
     });
-    if (!dbUser)
+    if (!isActiveSessionAccount(dbUser, auth.sessionVersion))
       return NextResponse.json(
         {
           ok: false,
-          message: 'no user'
+          message: '다시 로그인해주세요.'
         },
         {
           status: 401
@@ -100,7 +102,7 @@ export const POST = async (req: NextRequest) => {
 
     await client.$transaction(async (tx) => {
       const credited = await tx.user.updateMany({
-        where: { id, delete: false, deletionStatus: 'ACTIVE', deletedAt: null },
+        where: { id, delete: false, deletionStatus: 'ACTIVE', deletedAt: null, sessionVersion: auth.sessionVersion },
         data: {
           coin: { increment: payProduct.basicCoin + payProduct.bonusCoin },
           bonusCoupon: { increment: payProduct.bonusCoupon }

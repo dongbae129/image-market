@@ -1,4 +1,4 @@
-import client from '@libs/server/client';
+import { findLocalLoginAccount } from '@libs/server/sessionVersion';
 
 // import { ResponseType } from '@libs/server/utils';
 // // import { NextApiRequest, NextApiResponse } from 'next';
@@ -22,25 +22,14 @@ export const GET = async (_req: NextRequest) => {
 export const POST = async (req: NextRequest) => {
   const body = await req.json();
   const { userId, password } = body;
-  if (userId === '' || password === '') {
+  if (typeof userId !== 'string' || !userId || typeof password !== 'string' || !password) {
     return NextResponse.json({
       ok: false,
       error: 'id and password is required!'
     });
   }
-  const user = await client.localUser.findFirst({
-    where: {
-      memId: userId
-    }
-  });
-  let User;
-  if (user) {
-    User = await client.user.findUnique({
-      where: {
-        id: user?.userId
-      }
-    });
-  }
+  const user = await findLocalLoginAccount(userId);
+  const User = user?.user;
   if (!user) {
     return NextResponse.json(
       {
@@ -91,8 +80,9 @@ export const POST = async (req: NextRequest) => {
   } else {
     const comparepassw = await bcrypt.compare(password, user.password);
     if (comparepassw) {
-      const { accessToken: acT, refreshToken: reT } = generateAndSaveTokens(
-        user.userId.toString()
+      const { accessToken: acT, refreshToken: reT } = await generateAndSaveTokens(
+        user.userId.toString(),
+        User.sessionVersion
       );
       await setAuthCookies(acT, reT);
       // const accessToken = createAccessToken(user.userId, 1);

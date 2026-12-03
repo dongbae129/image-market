@@ -1,6 +1,5 @@
 'use client';
-import Button from '@app/_components/button';
-import Input from '@app/_components/input';
+import { AuthCard, AuthField, AuthSubmit } from '@app/_components/AuthForm';
 import axios, { AxiosError } from 'axios';
 import type { NextPage } from 'next';
 import { useForm } from 'react-hook-form';
@@ -167,8 +166,8 @@ const Signin: NextPage = () => {
 
   if (showDeletionDecision) {
     return (
-      <div className="signwrap">
-        <section className="rounded-xl border border-amber-200 bg-white p-6 shadow-sm">
+      <AuthCard>
+        <div>
           <h1 className="text-xl font-bold text-slate-900">
             {deletionExpired
               ? '탈퇴 유예기간이 종료되었습니다'
@@ -214,8 +213,8 @@ const Signin: NextPage = () => {
               {errorMsg}
             </p>
           )}
-        </section>
-      </div>
+        </div>
+      </AuthCard>
     );
   }
 
@@ -229,50 +228,15 @@ const Signin: NextPage = () => {
   const isLoading = isPending || isRedirecting;
 
   return (
-    <div className="signwrap">
-      <div className="test">
-        <SnsSign snsMessage="로그인" separationMessage="아이디로 로그인" />
-        <div className="sign-login">
-          <form onSubmit={handleSubmit(onValid)}>
-            <div className="mt-1 mb-3">
-              <Input
-                label="id"
-                name="userId"
-                type="text"
-                register={register('userId', { required: true })}
-                required
-              />
-            </div>
-            <div className="mt-1 mb-3">
-              <Input
-                label="password"
-                name="password"
-                type="password"
-                register={register('password', { required: true })}
-                required
-              />
-            </div>
-            <div className="mt-8 h-10">
-              <Button isLoading={isLoading} text="LOGIN" />
-            </div>
-          </form>
-        </div>
-        <div className="errormsg">{errorMsg}</div>
-      </div>
-      <style jsx>{`
-        .signwrap {
-          max-width: 28rem;
-          margin: auto;
-          margin-top: 8rem;
-        }
-        form {
-          margin-top: 2rem;
-        }
-        .errormsg {
-          color: red;
-        }
-      `}</style>
-    </div>
+    <AuthCard>
+      <SnsSign snsMessage="로그인" separationMessage="아이디로 로그인" />
+      <form className="mt-6 space-y-4" onSubmit={handleSubmit(onValid)}>
+        <AuthField label="id" id="userId" type="text" autoComplete="username" required {...register('userId', { required: true })} />
+        <AuthField label="password" id="password" type="password" autoComplete="current-password" required {...register('password', { required: true })} />
+        {errorMsg && <p role="status" className="text-sm leading-5 text-rose-700">{errorMsg}</p>}
+        <AuthSubmit loading={isLoading}>LOGIN</AuthSubmit>
+      </form>
+    </AuthCard>
   );
 };
 

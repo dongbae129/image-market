@@ -1,6 +1,6 @@
 import { verify } from 'jsonwebtoken';
 import { NextRequest, NextResponse } from 'next/server';
-import { sessionDB } from '@app/api/_lib/tokenService';
+import { revokeRefreshFamily } from '@app/api/_lib/tokenService';
 type RefershTokenProps = {
   userId: string;
   familyId: string;
@@ -18,10 +18,8 @@ export const POST = async (req: NextRequest) => {
         const decoded = verify(refreshToken, process.env.REFRESH_TOKEN_SECRET, {
           ignoreExpiration: true
         }) as RefershTokenProps;
-        console.log(sessionDB, 'before sessionDB');
         if (decoded && decoded.familyId) {
-          sessionDB.delete(decoded.familyId);
-          console.log(sessionDB, 'after sessionDB');
+          revokeRefreshFamily(decoded.familyId);
         }
       }
     } else if (typeQuery === 'kakao') {
@@ -34,7 +32,7 @@ export const POST = async (req: NextRequest) => {
       success: true
     });
   } catch (e) {
-    console.error(e, ' logout error');
+    console.error('Logout failed:', (e as { code?: string })?.code);
     return NextResponse.json({
       success: true,
       message: 'logout error'

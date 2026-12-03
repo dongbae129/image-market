@@ -1,7 +1,10 @@
 import client from '@libs/server/client';
+import { checkAuth } from '@libs/server/auth';
 import {
   getAuthenticatedAccount,
-  isActiveAccount
+  isActiveAccount,
+  isActiveSessionAccount,
+  sessionAccountSelect
 } from '@libs/server/userAccount';
 import { NextRequest, NextResponse } from 'next/server';
 
@@ -26,6 +29,8 @@ export const GET = async (_request: NextRequest, { params }: Props) => {
   }
 
   try {
+    const auth = await checkAuth();
+    const ownerCandidate = !auth.checkError && Number(auth.userId) === userId;
     const publicUser = await client.user.findUnique({
       where: { id: userId },
       select: {
@@ -34,9 +39,14 @@ export const GET = async (_request: NextRequest, { params }: Props) => {
         image: true,
         following: true,
         followed: true,
-        delete: true,
-        deletionStatus: true,
-        deletedAt: true
+        ...sessionAccountSelect,
+        ...(ownerCandidate && {
+          email: true,
+          emailActive: true,
+          coin: true,
+          bonusCoupon: true,
+          socialUser: { select: { type: true } }
+        })
       }
     });
 
@@ -52,35 +62,31 @@ export const GET = async (_request: NextRequest, { params }: Props) => {
       );
     }
 
-    const { auth, user: viewer } = await getAuthenticatedAccount();
     const isOwner =
-      !auth.checkError &&
-      Number(auth.userId) === userId &&
-      isActiveAccount(viewer);
+      ownerCandidate && isActiveSessionAccount(publicUser, auth.sessionVersion);
 
     return NextResponse.json({
       ok: true,
-      user:
-        isOwner && viewer
-          ? {
-              id: publicUser.id,
-              name: publicUser.name,
-              image: publicUser.image,
-              following: publicUser.following,
-              followed: publicUser.followed,
-              email: viewer.email,
-              emailActive: viewer.emailActive,
-              coin: viewer.coin,
-              bonusCoupon: viewer.bonusCoupon,
-              providerType: viewer.socialUser?.type ?? 'LOCAL'
-            }
-          : {
-              id: publicUser.id,
-              name: publicUser.name,
-              image: publicUser.image,
-              following: publicUser.following,
-              followed: publicUser.followed
-            }
+      user: isOwner
+        ? {
+            id: publicUser.id,
+            name: publicUser.name,
+            image: publicUser.image,
+            following: publicUser.following,
+            followed: publicUser.followed,
+            email: publicUser.email,
+            emailActive: publicUser.emailActive,
+            coin: publicUser.coin,
+            bonusCoupon: publicUser.bonusCoupon,
+            providerType: publicUser.socialUser?.type ?? 'LOCAL'
+          }
+        : {
+            id: publicUser.id,
+            name: publicUser.name,
+            image: publicUser.image,
+            following: publicUser.following,
+            followed: publicUser.followed
+          }
     });
   } catch (error) {
     console.error('Failed to load the public user profile:', error);
@@ -153,7 +159,8 @@ export const PUT = async (request: NextRequest, { params }: Props) => {
         id: userId,
         delete: false,
         deletionStatus: 'ACTIVE',
-        deletedAt: null
+        deletedAt: null,
+        sessionVersion: auth.sessionVersion
       },
       data: { name }
     });

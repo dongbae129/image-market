@@ -1,17 +1,18 @@
-import { generateAndSaveTokens, sessionDB } from '@app/api/_lib/tokenService';
+import { rotateSessionByIssuer } from '@app/api/_lib/expressSession';
+import { setAuthCookies } from '@app/api/_lib/authCookies';
 import { createAccessToken } from '@libs/server/auth';
 import { verify, JwtPayload } from 'jsonwebtoken';
 import { cookies } from 'next/headers';
 //   import { NextApiRequest, NextApiResponse } from 'next';
 import { NextRequest, NextResponse } from 'next/server';
-import { v4 as uuidv4 } from 'uuid';
 import client from '@libs/server/client';
+import { isCurrentSession, type SessionClaims } from '@libs/server/sessionVersion';
 type RefershTokenProps = {
   userId: string;
   familyId: string;
   jti: string;
 };
-export const GET = async () => {
+export const GET = async (req: NextRequest) => {
   const cookieStore = await cookies();
   const token = cookieStore.get('refreshToken')?.value;
 
@@ -33,12 +34,12 @@ export const GET = async () => {
     const payload = verify(
       token,
       process.env.REFRESH_TOKEN_SECRET
-    ) as JwtPayload & { userId?: string; id?: number };
+    ) as JwtPayload & SessionClaims & { userId?: string; id?: number; familyId?: string; jti?: string };
     const userId = Number(payload.userId ?? payload.id);
     const account = Number.isSafeInteger(userId)
       ? await client.user.findUnique({
           where: { id: userId },
-          select: { delete: true, deletionStatus: true, deletedAt: true }
+          select: { delete: true, deletionStatus: true, deletedAt: true, sessionVersion: true }
         })
       : null;
     if (
@@ -52,9 +53,18 @@ export const GET = async () => {
         { status: 423 }
       );
     }
+    if (!isCurrentSession(payload, account.sessionVersion))
+      return NextResponse.json({ ok: false, message: '다시 로그인해주세요.' }, { status: 401 });
+    if (payload.familyId || payload.jti || payload.refreshIssuer !== undefined || account.sessionVersion > 0) {
+      const tokens = await rotateSessionByIssuer(token, payload, userId, account.sessionVersion, req.nextUrl.origin, 'app');
+      if (!tokens)
+        return NextResponse.json({ ok: false, message: '다시 로그인해주세요.' }, { status: 401 });
+      await setAuthCookies(tokens.accessToken, tokens.refreshToken);
+      return NextResponse.json({ ok: true, accessToken: tokens.accessToken });
+    }
     return NextResponse.json({
       ok: true,
-      accessToken: createAccessToken(String(userId), 0)
+      accessToken: createAccessToken(String(userId), 0, account.sessionVersion)
     });
   } catch {
     return NextResponse.json(
@@ -73,7 +83,7 @@ export const POST = async (req: NextRequest) => {
   const refreshToken = body.refreshToken;
   // const refreshToken = cookie.get('refreshToken')?.value;
   try {
-    if (!refreshToken) {
+    if (typeof refreshToken !== 'string' || !refreshToken) {
       return NextResponse.json(
         {
           ok: false,
@@ -90,12 +100,14 @@ export const POST = async (req: NextRequest) => {
     const decoded = verify(
       refreshToken,
       process.env.REFRESH_TOKEN_SECRET
-    ) as RefershTokenProps;
-    const { userId, familyId, jti } = decoded;
+    ) as RefershTokenProps & SessionClaims;
+    const userId = Number(decoded.userId);
+    if (!Number.isSafeInteger(userId) || userId <= 0)
+      return NextResponse.json({ ok: false, message: '다시 로그인해주세요.' }, { status: 401 });
 
     const account = await client.user.findUnique({
-      where: { id: Number(userId) },
-      select: { delete: true, deletionStatus: true, deletedAt: true }
+      where: { id: userId },
+      select: { delete: true, deletionStatus: true, deletedAt: true, sessionVersion: true }
     });
     if (
       !account ||
@@ -109,39 +121,17 @@ export const POST = async (req: NextRequest) => {
       );
     }
 
-    const latestJti = sessionDB.get(familyId);
-    console.log(sessionDB, 'sessionDB');
-    if (!latestJti) {
-      return NextResponse.json(
-        {
-          message: 'RTR ERROR'
-        },
-        {
-          status: 401
-        }
-      );
-    }
-    if (latestJti !== jti) {
-      sessionDB.delete(familyId);
-      return NextResponse.json(
-        {
-          message: '탈취된 토큰인것 같아요'
-        },
-        {
-          status: 401
-        }
-      );
-    }
-    const { accessToken: newAcT, refreshToken: newReT } =
-      generateAndSaveTokens(userId);
-    const newJti = uuidv4();
-    sessionDB.set(familyId, newJti);
+    if (!isCurrentSession(decoded, account.sessionVersion))
+      return NextResponse.json({ ok: false, message: '다시 로그인해주세요.' }, { status: 401 });
+    const tokens = await rotateSessionByIssuer(refreshToken, decoded, userId, account.sessionVersion, req.nextUrl.origin, 'app');
+    if (!tokens)
+      return NextResponse.json({ ok: false, message: '다시 로그인해주세요.' }, { status: 401 });
     return NextResponse.json({
-      accessToken: newAcT,
-      newRefreshToken: newReT
+      accessToken: tokens.accessToken,
+      newRefreshToken: tokens.refreshToken
     });
   } catch (error) {
-    console.error(error, 'restore catch error');
+    console.error('Session restore failed:', (error as { code?: string })?.code);
     return NextResponse.json(
       {
         message: 'restore server error'

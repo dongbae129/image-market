@@ -48,6 +48,7 @@ export async function POST(request: NextRequest) {
         delete: true,
         deletedAt: true,
         deletionStatus: true,
+        sessionVersion: true,
         deletionRequestedAt: true,
         deletionScheduledAt: true,
         deletionCoinSnapshot: true,
@@ -98,7 +99,7 @@ export async function POST(request: NextRequest) {
         }
       });
     });
-    const tokens = generateAndSaveTokens(String(user.id));
+    const tokens = await generateAndSaveTokens(String(user.id), user.sessionVersion);
     await setAuthCookies(tokens.accessToken, tokens.refreshToken);
     return clearDeletionDecisionCookie(NextResponse.json({
       ok: true,

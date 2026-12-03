@@ -1,7 +1,7 @@
 import { timeFailed } from '@libs/server/utils';
 import client from '@libs/server/client';
 import { type NextRequest, NextResponse } from 'next/server';
-import { checkAuth } from '@libs/server/auth';
+import { checkActiveSession } from '@libs/server/userAccount';
 import {
   ProductManagementError,
   withdrawProduct
@@ -104,7 +104,7 @@ export const POST = async (_req: NextRequest, { params }: Props) => {
 };
 
 export const DELETE = async (_req: NextRequest, { params }: Props) => {
-  const auth = await checkAuth();
+  const auth = await checkActiveSession();
   if (auth.checkError || !auth.userId) {
     return NextResponse.json(
       { ok: false, message: '로그인이 필요합니다.' },

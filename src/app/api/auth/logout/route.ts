@@ -1,5 +1,7 @@
 import { cookies } from 'next/headers';
 import { NextRequest, NextResponse } from 'next/server';
+import { revokeRefreshFamily } from '@app/api/_lib/tokenService';
+import { verify, type JwtPayload } from 'jsonwebtoken';
 
 export async function POST(req: NextRequest) {
   const searchParams = req.nextUrl.searchParams;
@@ -9,16 +11,25 @@ export async function POST(req: NextRequest) {
 
   if (refreshToken) {
     try {
-      await fetch(
-        `${process.env.EXPRESS_BACKEND_URL}/api/authlogout?type=${typeQuery || ''}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refreshToken })
-        }
-      );
+      const claims = verify(refreshToken, process.env.REFRESH_TOKEN_SECRET, {
+        ignoreExpiration: true
+      }) as JwtPayload & { refreshIssuer?: string; familyId?: string };
+      if (typeof claims.familyId === 'string')
+        revokeRefreshFamily(claims.familyId);
+      if (claims.refreshIssuer !== 'app')
+        await fetch(
+          `${process.env.EXPRESS_BACKEND_URL}/api/authlogout?type=${typeQuery || ''}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ refreshToken })
+          }
+        );
     } catch (error) {
-      console.error(error, 'bff logout error');
+      console.error(
+        'Session logout failed:',
+        (error as { code?: string })?.code
+      );
     }
   }
 

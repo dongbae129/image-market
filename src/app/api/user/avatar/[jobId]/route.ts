@@ -1,9 +1,10 @@
 import { SendMessageCommand, SQSClient } from '@aws-sdk/client-sqs';
 import { HeadObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import client from '@libs/server/client';
+import { checkAuth } from '@libs/server/auth';
 import {
-  getAuthenticatedAccount,
-  isActiveAccount
+  isActiveSessionAccount,
+  sessionAccountSelect
 } from '@libs/server/userAccount';
 import { NextRequest, NextResponse } from 'next/server';
 import { MAX_PROFILE_AVATAR_BYTES } from '@libs/profileAvatar';
@@ -11,32 +12,28 @@ import { MAX_PROFILE_AVATAR_BYTES } from '@libs/profileAvatar';
 const sqs = new SQSClient({ region: process.env.AWS_REGION });
 const s3 = new S3Client({ region: process.env.AWS_REGION });
 
-const getActiveUserId = async () => {
-  const { auth, user } = await getAuthenticatedAccount();
-  if (auth.checkError || !auth.userId || !user || !isActiveAccount(user))
-    return null;
-  return Number(auth.userId);
-};
-
 type RouteContext = { params: { jobId: string } };
 
 export async function GET(_request: NextRequest, context: RouteContext) {
-  const userId = await getActiveUserId();
-  if (!userId)
+  const auth = await checkAuth();
+  if (auth.checkError)
     return NextResponse.json(
       { ok: false, message: '로그인이 필요합니다.' },
       { status: 401 }
     );
+  const userId = Number(auth.userId);
   const { jobId } = await context.params;
   const job = await client.userAvatarJob.findFirst({
     where: { id: jobId, userId },
-    select: { id: true, status: true, updatedAt: true }
+    select: { id: true, status: true, updatedAt: true, user: { select: sessionAccountSelect } }
   });
   if (!job)
     return NextResponse.json(
       { ok: false, message: '이미지 작업을 찾을 수 없습니다.' },
       { status: 404 }
     );
+  if (!isActiveSessionAccount(job.user, auth.sessionVersion))
+    return NextResponse.json({ ok: false, message: '다시 로그인해주세요.' }, { status: 401 });
   return NextResponse.json({
     ok: true,
     job: {
@@ -57,12 +54,13 @@ export async function GET(_request: NextRequest, context: RouteContext) {
 export async function POST(request: NextRequest, context: RouteContext) {
   if (request.headers.get('origin') !== request.nextUrl.origin)
     return NextResponse.json({ ok: false }, { status: 403 });
-  const userId = await getActiveUserId();
-  if (!userId)
+  const auth = await checkAuth();
+  if (auth.checkError)
     return NextResponse.json(
       { ok: false, message: '로그인이 필요합니다.' },
       { status: 401 }
     );
+  const userId = Number(auth.userId);
   const { jobId } = await context.params;
   const job = await client.userAvatarJob.findFirst({
     where: { id: jobId, userId },
@@ -73,7 +71,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
       status: true,
       attempts: true,
       updatedAt: true,
-      user: { select: { avatarRevision: true } }
+      user: { select: { avatarRevision: true, ...sessionAccountSelect } }
     }
   });
   if (!job)
@@ -81,6 +79,8 @@ export async function POST(request: NextRequest, context: RouteContext) {
       { ok: false, message: '이미지 작업을 찾을 수 없습니다.' },
       { status: 404 }
     );
+  if (!isActiveSessionAccount(job.user, auth.sessionVersion))
+    return NextResponse.json({ ok: false, message: '다시 로그인해주세요.' }, { status: 401 });
   if (job.revision !== job.user.avatarRevision)
     return NextResponse.json(
       { ok: false, message: '더 최근의 사진 변경 요청이 있습니다.' },

@@ -3,7 +3,9 @@ import bcrypt from 'bcrypt';
 import { createEmailTransport } from '@libs/server/emailTransport';
 import {
   getAuthenticatedAccount,
-  isActiveAccount
+  isActiveAccount,
+  isActiveSessionAccount,
+  sessionAccountSelect
 } from '@libs/server/userAccount';
 import client from '@libs/server/client';
 import { NextRequest, NextResponse } from 'next/server';
@@ -112,14 +114,9 @@ export const POST = async (request: NextRequest) => {
       await transaction.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${user.id} FOR UPDATE`;
       const current = await transaction.user.findUnique({
         where: { id: user.id },
-        select: { delete: true, deletionStatus: true, deletedAt: true }
+        select: sessionAccountSelect
       });
-      if (
-        !current ||
-        current.delete ||
-        current.deletionStatus !== 'ACTIVE' ||
-        current.deletedAt
-      )
+      if (!isActiveSessionAccount(current, auth.sessionVersion))
         throw new Error('ACCOUNT_NOT_ACTIVE');
       await transaction.emailChangeRequest.deleteMany({
         where: { userId: user.id }

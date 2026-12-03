@@ -1,5 +1,6 @@
 import { SendMessageCommand, SQSClient } from '@aws-sdk/client-sqs';
 import { checkAuth } from '@libs/server/auth';
+import { isActiveSessionAccount, sessionAccountSelect } from '@libs/server/userAccount';
 import client from '@libs/server/client';
 import { NextRequest, NextResponse } from 'next/server';
 import { publishProductVersionInTransaction } from '@libs/server/productVersions';
@@ -99,6 +100,7 @@ export async function PUT(
         title: true,
         description: true,
         auth: true,
+        user: { select: sessionAccountSelect },
         hashtag: { select: { hashtag: true } },
         versions: {
           where: { status: 'ACTIVE' },
@@ -120,6 +122,9 @@ export async function PUT(
         { status: 403 }
       );
     }
+
+    if (!isActiveSessionAccount(existingProduct.user, auth.sessionVersion))
+      return NextResponse.json({ ok: false, message: '다시 로그인해주세요.' }, { status: 401 });
 
     if (existingProduct.saleStatus !== 'ACTIVE') {
       return NextResponse.json(

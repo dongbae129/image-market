@@ -2,7 +2,9 @@ import bcrypt from 'bcrypt';
 import client from '@libs/server/client';
 import {
   getAuthenticatedAccount,
-  isActiveAccount
+  isActiveAccount,
+  isActiveSessionAccount,
+  sessionAccountSelect
 } from '@libs/server/userAccount';
 import { NextRequest, NextResponse } from 'next/server';
 
@@ -106,9 +108,9 @@ export async function POST(request: NextRequest) {
       await transaction.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${user.id} FOR UPDATE`;
       const current = await transaction.user.findUnique({
         where: { id: user.id },
-        select: { delete: true, deletionStatus: true, deletedAt: true }
+        select: sessionAccountSelect
       });
-      if (!isActiveAccount(current)) throw new Error('ACCOUNT_NOT_ACTIVE');
+      if (!isActiveSessionAccount(current, auth.sessionVersion)) throw new Error('ACCOUNT_NOT_ACTIVE');
 
       const changed = await transaction.localUser.updateMany({
         where: { userId: user.id, password: localUser.password },

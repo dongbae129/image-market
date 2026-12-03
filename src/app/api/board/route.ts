@@ -1,5 +1,5 @@
 import client from '@libs/server/client';
-import { checkAuth } from '@libs/server/auth';
+import { checkActiveSession } from '@libs/server/userAccount';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { dbNow } from '@libs/server/utils';
@@ -89,7 +89,7 @@ export const POST = async (req: NextRequest) => {
   try {
     const body = await req.json();
 
-    const auth = await checkAuth();
+    const auth = await checkActiveSession();
 
     if (auth?.checkError) {
       return NextResponse.json(

@@ -82,12 +82,14 @@ export async function getProductPurchaseInfo({
 
 export async function purchaseProductVersion({
   userId,
+  sessionVersion = 0,
   productId,
   productVersionId,
   paymentType,
   idempotencyKey
 }: {
   userId: number;
+  sessionVersion?: number;
   productId: number;
   productVersionId: number;
   paymentType: ProductPaymentType;
@@ -167,6 +169,7 @@ export async function purchaseProductVersion({
                 delete: false,
                 deletionStatus: 'ACTIVE',
                 deletedAt: null,
+                sessionVersion,
                 coin: { gte: amountPaid }
               }
             : {
@@ -174,6 +177,7 @@ export async function purchaseProductVersion({
                 delete: false,
                 deletionStatus: 'ACTIVE',
                 deletedAt: null,
+                sessionVersion,
                 bonusCoupon: { gte: amountPaid }
               },
         data:

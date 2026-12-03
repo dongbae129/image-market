@@ -74,7 +74,7 @@ const SetSelect = ({ userId }: Props) => {
             </div>
           </Link>
         </li> */}
-        <li>
+        {/* <li>
           <Link href={`/profile/settings/security/leave?userId=${userId}`}>
             <div className="svgwrap">
               <div>
@@ -83,7 +83,7 @@ const SetSelect = ({ userId }: Props) => {
               <div>회원탈퇴</div>
             </div>
           </Link>
-        </li>
+        </li> */}
       </ul>
       <style jsx>{`
         .settingselect {

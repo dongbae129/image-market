@@ -1,4 +1,4 @@
-import { checkAuth } from '@libs/server/auth';
+import { checkActiveSession } from '@libs/server/userAccount';
 import client from '@libs/server/client';
 import { dbNow } from '@libs/server/utils';
 import { NextRequest, NextResponse } from 'next/server';
@@ -71,7 +71,7 @@ export const POST = async (req: NextRequest, { params }: Props) => {
       message: 'need to any chat'
     });
 
-  const auth = await checkAuth();
+  const auth = await checkActiveSession();
   console.log(auth, 'chat auth');
   if (auth?.checkError || !auth.userId)
     return NextResponse.json(

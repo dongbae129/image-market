@@ -1,29 +1,44 @@
-// src/app/api/auth/restore/route.ts
 import { cookies } from 'next/headers';
-import { NextResponse } from 'next/server';
-import { verify, JwtPayload } from 'jsonwebtoken';
+import { NextRequest, NextResponse } from 'next/server';
+import { verify, type JwtPayload } from 'jsonwebtoken';
 import client from '@libs/server/client';
+import { rotateSessionByIssuer } from '@app/api/_lib/expressSession';
+import { setAuthCookies } from '@app/api/_lib/authCookies';
+import {
+  isCurrentSession,
+  type SessionClaims
+} from '@libs/server/sessionVersion';
 
-export async function POST() {
-  const cookieStore = await cookies();
+export async function POST(request: NextRequest) {
+  const cookieStore = cookies();
   const refreshToken = cookieStore.get('refreshToken')?.value;
-
-  if (!refreshToken) {
+  if (!refreshToken)
     return NextResponse.json({ error: '토큰이 없습니다.' }, { status: 401 });
-  }
 
   try {
     const decoded = verify(
       refreshToken,
       process.env.REFRESH_TOKEN_SECRET
-    ) as JwtPayload & { userId?: string; id?: number };
+    ) as JwtPayload &
+      SessionClaims & {
+        userId?: string;
+        id?: number;
+        familyId?: string;
+        jti?: string;
+      };
     const id = Number(decoded.userId ?? decoded.id);
-    const user = Number.isSafeInteger(id)
-      ? await client.user.findUnique({
-          where: { id },
-          select: { delete: true, deletionStatus: true, deletedAt: true }
-        })
-      : null;
+    const user =
+      Number.isSafeInteger(id) && id > 0
+        ? await client.user.findUnique({
+            where: { id },
+            select: {
+              delete: true,
+              deletionStatus: true,
+              deletedAt: true,
+              sessionVersion: true
+            }
+          })
+        : null;
     if (
       !user ||
       user.delete ||
@@ -37,6 +52,21 @@ export async function POST() {
         { status: 423 }
       );
     }
+    if (!isCurrentSession(decoded, user.sessionVersion))
+      throw new Error('Session version is no longer current');
+
+    const tokens = await rotateSessionByIssuer(
+      refreshToken,
+      decoded,
+      id,
+      user.sessionVersion,
+      request.nextUrl.origin,
+      'express'
+    );
+    if (!tokens) throw new Error('Refresh session is invalid');
+
+    await setAuthCookies(tokens.accessToken, tokens.refreshToken);
+    return NextResponse.json({ success: true });
   } catch {
     cookieStore.delete('accessToken');
     cookieStore.delete('refreshToken');
@@ -45,41 +75,4 @@ export async function POST() {
       { status: 401 }
     );
   }
-
-  // Express 백엔드에 재발급 요청 (서버 to 서버 통신)
-  const backendRes = await fetch(
-    `${process.env.EXPRESS_BACKEND_URL}/api/user/restore`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken })
-    }
-  );
-
-  if (!backendRes.ok) {
-    // 백엔드에서 재발급 실패 시 기존 쿠키 삭제
-    cookieStore.delete('accessToken');
-    cookieStore.delete('refreshToken');
-    return NextResponse.json({ error: '재발급 실패' }, { status: 401 });
-  }
-
-  const { accessToken, newRefreshToken } = await backendRes.json();
-
-  // 브라우저에 새 토큰을 httpOnly 쿠키로 굽기
-  const cookieOptions = {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax' as const,
-    path: '/'
-  };
-  cookieStore.set('accessToken', accessToken, {
-    ...cookieOptions,
-    maxAge: 60 * 15
-  }); // 15분
-  cookieStore.set('refreshToken', newRefreshToken, {
-    ...cookieOptions,
-    maxAge: 60 * 60 * 24 * 14
-  }); // 14일
-
-  return NextResponse.json({ success: true });
 }

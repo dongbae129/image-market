@@ -1,4 +1,4 @@
-import client from '@libs/server/client';
+import { findLocalLoginAccount } from '@libs/server/sessionVersion';
 import bcrypt from 'bcrypt';
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -9,7 +9,7 @@ import { setDeletionDecisionCookie } from '@app/api/_lib/deletionDecisionCookie'
 export const POST = async (req: NextRequest) => {
   const body = await req.json();
   const { userId, password } = body;
-  if (userId === '' || password === '') {
+  if (typeof userId !== 'string' || !userId || typeof password !== 'string' || !password) {
     return NextResponse.json(
       {
         error: 'id and password is required!'
@@ -20,12 +20,7 @@ export const POST = async (req: NextRequest) => {
     );
   }
   try {
-    const localUser = await client.localUser.findFirst({
-      where: {
-        memId: userId
-      }
-    });
-    console.log(localUser, 'localUser');
+    const localUser = await findLocalLoginAccount(userId);
     if (!localUser) {
       return NextResponse.json(
         {
@@ -36,12 +31,7 @@ export const POST = async (req: NextRequest) => {
         }
       );
     }
-    const mainUser = await client.user.findUnique({
-      where: {
-        id: localUser.userId
-      }
-    });
-    console.log(mainUser, 'mainUser');
+    const mainUser = localUser.user;
 
     if (!mainUser) {
       return NextResponse.json(
@@ -100,8 +90,9 @@ export const POST = async (req: NextRequest) => {
     }
     const comparepassw = await bcrypt.compare(password, localUser.password);
     if (comparepassw) {
-      const { accessToken, refreshToken } = generateAndSaveTokens(
-        mainUser.id.toString()
+      const { accessToken, refreshToken } = await generateAndSaveTokens(
+        mainUser.id.toString(),
+        mainUser.sessionVersion
       );
 
       return NextResponse.json({
@@ -123,7 +114,7 @@ export const POST = async (req: NextRequest) => {
       );
     }
   } catch (error) {
-    console.error(error, 'ERRERR');
+    console.error('Local login failed:', (error as { code?: string })?.code);
     return NextResponse.json(
       {
         message: 'login server error'

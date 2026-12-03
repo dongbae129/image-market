@@ -38,7 +38,6 @@ export const POST = async (req: NextRequest) => {
   const redirect_uri = process.env.NEXT_PUBLIC_KAKAO_REDIRECT_URI;
   const client_secret = process.env.NEXT_PUBLIC_KAKAO_CLIENT_SECRET;
   try {
-    console.log(code, 'AS');
     const { access_token } = await axios
       .post(
         `https://kauth.kakao.com/oauth/token?grant_type=${grant_type}&client_id=${client_id}&redirect_uri=${redirect_uri}&client_secret=${client_secret}&code=${code}`,
@@ -50,8 +49,7 @@ export const POST = async (req: NextRequest) => {
       )
       .then((res) => {
         return res.data;
-      })
-      .catch((e) => console.log(e.response.data, 'tokenerror'));
+      });
     const userInfo = await axios
       .get<kakaoUserInfoResponse>('https://kapi.kakao.com/v2/user/me', {
         headers: {
@@ -61,7 +59,6 @@ export const POST = async (req: NextRequest) => {
       .then((res) => {
         return res.data;
       });
-    console.log(userInfo, 'userInfokakao');
 
     if (oauthState) {
       let expectedUserId: number;
@@ -118,7 +115,8 @@ export const POST = async (req: NextRequest) => {
             deletionStatus: true,
             deletedAt: true,
             deletionScheduledAt: true,
-            deletionRequestedAt: true
+            deletionRequestedAt: true,
+            sessionVersion: true
           }
         }
       }
@@ -179,8 +177,9 @@ export const POST = async (req: NextRequest) => {
       '/localimages/default-avatar.svg';
 
     if (existingSocial) {
-      const { accessToken, refreshToken } = generateAndSaveTokens(
-        String(existingSocial.user.id)
+      const { accessToken, refreshToken } = await generateAndSaveTokens(
+        String(existingSocial.user.id),
+        existingSocial.user.sessionVersion
       );
       await client.$transaction([
         client.user.updateMany({
@@ -240,15 +239,15 @@ export const POST = async (req: NextRequest) => {
         socialUser: { create: { socialId: String(userInfo.id), type: 'kakao' } }
       }
     });
-    const { accessToken, refreshToken } = generateAndSaveTokens(String(user.id));
+    const { accessToken, refreshToken } = await generateAndSaveTokens(String(user.id), user.sessionVersion);
     await setAuthCookies(accessToken, refreshToken);
     return NextResponse.json({ ok: true, userInfo: user, accessToken });
-  } catch (e: any) {
-    console.log(e, 'ERR');
+  } catch (error) {
+    console.error('Kakao login failed:', axios.isAxiosError(error) ? error.code : undefined);
     return NextResponse.json(
       {
         ok: false,
-        error: e.message
+        message: '카카오 로그인을 완료하지 못했습니다.'
       },
       {
         status: 500

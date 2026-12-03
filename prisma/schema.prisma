@@ -30,6 +30,7 @@ model User {
   deletionCouponSnapshot  Int?
   deletionProductSnapshot Json?
   deletedAt               DateTime?
+  sessionVersion          Int                  @default(0)
   tag                     String               @default("")
   following               Int                  @default(0)
   followed                Int                  @default(0)
@@ -46,6 +47,7 @@ model User {
   emailChangeRequests     EmailChangeRequest[]
   deletionJob             UserDeletionJob?
   avatarJobs              UserAvatarJob[]
+  recoveryRequests        AccountRecoveryRequest[]
 
   @@index([deletionStatus, deletionScheduledAt])
 }
@@ -89,6 +91,32 @@ model PayDetail {
   buyer_email  String
   userId       Int?
   user         User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+}
+
+model AccountRecoveryRequest {
+  userId              Int
+  kind                String
+  sentAt              DateTime
+  tokenHash           String?  @unique
+  passwordFingerprint String?
+  expiresAt           DateTime
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, kind])
+}
+
+model SignupEmailVerification {
+  email          String   @id
+  browserHash    String
+  codeHash       String
+  attempts      Int      @default(0)
+  sendCount     Int      @default(1)
+  windowStartAt DateTime
+  sentAt        DateTime
+  expiresAt     DateTime
+  verifiedAt    DateTime?
+
+  @@index([expiresAt])
 }
 
 model EmailChangeRequest {

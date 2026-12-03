@@ -36,7 +36,12 @@ export async function POST(request: NextRequest) {
         where: { id: proof.userId },
         include: { socialUser: true }
       });
-      if (!user || !isActiveAccount(user) || user.socialUser) return false;
+      if (!user || !isActiveAccount(user) || user.socialUser) return null;
+      const currentLocal = await tx.localUser.findUnique({
+        where: { userId: user.id },
+        select: { password: true }
+      });
+      if (currentLocal?.password !== local.password) return null;
       await tx.socialUser.create({
         data: { userId: user.id, type: 'kakao', socialId: proof.socialId }
       });
@@ -45,15 +50,15 @@ export async function POST(request: NextRequest) {
           where: { id: user.id },
           data: { image: proof.kakaoImage }
         });
-      return true;
+      return user.sessionVersion;
     });
-    if (!linked)
+    if (linked === null)
       return NextResponse.json({ ok: false, message: '이미 연결됐거나 사용할 수 없는 계정입니다.' }, { status: 409 });
-    const { accessToken, refreshToken } = generateAndSaveTokens(String(proof.userId));
+    const { accessToken, refreshToken } = await generateAndSaveTokens(String(proof.userId), linked);
     await setAuthCookies(accessToken, refreshToken);
     return NextResponse.json({ ok: true });
   } catch (error) {
-    console.error('Could not link Kakao account:', error);
+    console.error('Could not link Kakao account:', (error as { code?: string })?.code);
     return NextResponse.json({ ok: false, message: '카카오 계정을 연결하지 못했습니다.' }, { status: 409 });
   }
 }

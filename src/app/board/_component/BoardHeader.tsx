@@ -5,9 +5,22 @@ import { usePathname } from 'next/navigation';
 import { Gem, Upload, Bell } from 'lucide-react';
 import SearchBox from '@components/SearchInput';
 import ThemeToggle from '@components/themeToggle';
+import { useCurrentUser } from '@libs/client/useCurrentUser';
+import { profileAvatarSrc } from '@libs/profileAvatar';
 
 export default function Header() {
   const pathname = usePathname();
+  const { data, isPending } = useCurrentUser();
+  const user = data?.ok ? data.user : undefined;
+  const avatarClass =
+    'w-9 h-9 rounded-full bg-pink-100 p-0.5 border border-slate-200 overflow-hidden';
+  const avatar = (
+    <img
+      src={profileAvatarSrc(user?.image)}
+      alt=""
+      className="w-full h-full object-cover rounded-full"
+    />
+  );
 
   // 현재 페이지 경로에 따라 HOME / BOARD 활성화 여부 판별
   const isHomeActive = pathname === '/';
@@ -107,16 +120,23 @@ export default function Header() {
               <Bell className="w-5 h-5" />
               <span className="absolute top-1 right-1 w-2 h-2 bg-rose-500 rounded-full" />
             </button>
-            <Link
-              href="/profile"
-              className="w-9 h-9 rounded-full bg-pink-100 p-0.5 border border-slate-200 overflow-hidden hover:opacity-90 transition"
-            >
-              <img
-                src="/localimages/emptyuser2.png"
-                alt="Avatar"
-                className="w-full h-full object-cover rounded-full"
-              />
-            </Link>
+            {isPending ? (
+              <span
+                className={avatarClass}
+                role="status"
+                aria-label="계정 확인 중"
+              >
+                {avatar}
+              </span>
+            ) : (
+              <Link
+                href={user ? `/profile/${user.id}` : '/signin'}
+                aria-label={user ? '내 프로필' : '로그인'}
+                className={`${avatarClass} hover:opacity-90 transition`}
+              >
+                {avatar}
+              </Link>
+            )}
             <ThemeToggle />
           </div>
         </div>

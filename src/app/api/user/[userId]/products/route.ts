@@ -1,4 +1,5 @@
 import client from '@libs/server/client';
+import { checkActiveSession } from '@libs/server/userAccount';
 import { NextRequest, NextResponse } from 'next/server';
 
 type Props = {
@@ -21,18 +22,24 @@ export const GET = async (req: NextRequest, { params }: Props) => {
       }
     );
   try {
+    const includeFailed = req.nextUrl.searchParams.get('includeFailed') === '1';
+    const session = includeFailed ? await checkActiveSession() : null;
+    const canReadFailed = session?.checkError === false && Number(session.userId) === Number(userId);
     const products = await client.product.findMany({
       where: {
         userId: +userId,
-        saleStatus: 'ACTIVE'
+        saleStatus: 'ACTIVE',
+        status: canReadFailed ? { in: ['READY', 'FAILED'] } : 'READY'
       },
+      orderBy: { id: 'asc' },
       take: 6,
       skip: pageParam ? 1 : 0,
       ...(pageParam && { cursor: { id: pageParam } })
     });
-    return NextResponse.json({
-      products
-    });
+    return NextResponse.json(
+      { products },
+      includeFailed ? { headers: { 'Cache-Control': 'private, no-store' } } : undefined
+    );
   } catch (error) {
     console.error(error, 'EEERRR');
     return NextResponse.json(

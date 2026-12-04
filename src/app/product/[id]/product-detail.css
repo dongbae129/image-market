@@ -49,18 +49,6 @@
 .product-art img {
   object-fit: cover;
 }
-.product-art-badge {
-  position: absolute;
-  bottom: 16px;
-  left: 16px;
-  background: #fff;
-  color: #516079;
-  border-radius: 22px;
-  padding: 7px 11px;
-  font-size: 11px;
-  box-shadow: 0 5px 16px #17243a22;
-  font-weight: bold;
-}
 .product-sidebar {
   padding: 24px;
   display: flex;

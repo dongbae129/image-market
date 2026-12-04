@@ -1,24 +1,12 @@
 'use client';
 import Link from 'next/link';
-import type { userResponse } from './headmenu';
-import { useQuery } from '@tanstack/react-query';
 import { LogOut } from 'lucide-react';
 import useLogout from '@libs/client/logout';
-import { getFetch } from '@libs/client/fetcher';
+import { useCurrentUser } from '@libs/client/useCurrentUser';
+import { profileAvatarSrc } from '@libs/profileAvatar';
 
 const UserCard = () => {
-  const { data } = useQuery<userResponse>({
-    queryKey: ['userInfo'],
-    queryFn: () => getFetch('/api/user'),
-    staleTime: 1000 * 60 * 10
-  });
-  const image = data?.user?.image;
-  const profileImage = !image
-    ? '/localimages/default-avatar.svg'
-    : image.startsWith('/') || /^https?:\/\//i.test(image)
-      ? image
-      : `/uploads/${image}`;
-
+  const { data } = useCurrentUser();
   const logout = useLogout();
   const user = data?.ok ? data.user : undefined;
   if (user) {
@@ -26,7 +14,7 @@ const UserCard = () => {
       <div className="space-y-4">
         <div className="flex items-center gap-2">
           <img
-            src={profileImage}
+            src={profileAvatarSrc(user.image)}
             alt=""
             className="size-12 shrink-0 rounded-full bg-slate-100 object-cover ring-1 ring-slate-200"
           />

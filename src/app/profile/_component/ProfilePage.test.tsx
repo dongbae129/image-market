@@ -1,0 +1,131 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen } from '@testing-library/react';
+import { useSearchParams } from 'next/navigation';
+import { getBoardsServer } from '@app/board/_lib/getBoardsServer';
+import { useCurrentUser } from '@libs/client/useCurrentUser';
+import ProfilePage from './ProfilePage';
+
+jest.mock('next/navigation', () => ({ useSearchParams: jest.fn() }));
+jest.mock('./UserInfo', () => () => null);
+jest.mock(
+  './UserMasnoryProducts',
+  () =>
+    function ProductFeed() {
+      return <p>상품 목록</p>;
+    }
+);
+jest.mock('@app/board/_lib/getBoardsServer', () => ({
+  getBoardsServer: jest.fn()
+}));
+jest.mock('@libs/client/useCurrentUser', () => ({ useCurrentUser: jest.fn() }));
+
+beforeEach(() => {
+  jest.mocked(useCurrentUser).mockReturnValue({
+    data: null
+  } as ReturnType<typeof useCurrentUser>);
+});
+
+function renderProfile(query: string) {
+  jest
+    .mocked(useSearchParams)
+    .mockReturnValue(
+      new URLSearchParams(query) as ReturnType<typeof useSearchParams>
+    );
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ProfilePage name="17" ssrItemCount={0} />
+    </QueryClientProvider>
+  );
+}
+
+test('shows the existing product feed by default and links to the board tab', () => {
+  renderProfile('');
+  expect(screen.getByText('상품 목록')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: '상품' })).toHaveAttribute(
+    'aria-current',
+    'page'
+  );
+  expect(screen.getByRole('link', { name: '게시판' })).toHaveAttribute(
+    'href',
+    '?tab=boards'
+  );
+  expect(getBoardsServer).not.toHaveBeenCalled();
+});
+
+test('uses the profile author and preserves the board tab in pagination', async () => {
+  jest.mocked(getBoardsServer).mockResolvedValue({
+    boards: [
+      {
+        id: 42,
+        title: '작성한 게시글',
+        description: '',
+        category: '자유수다',
+        createdAt: new Date().toISOString(),
+        user: { name: null },
+        images: [],
+        viewCount: 0,
+        commentCount: 0,
+        likeCount: 0
+      }
+    ],
+    meta: { page: 2, totalPages: 3 }
+  });
+  renderProfile('tab=boards&page=2');
+  expect(
+    await screen.findByRole('link', { name: '작성한 게시글' })
+  ).toHaveAttribute('href', '/board/42');
+  expect(screen.getByRole('link', { name: '다음' })).toHaveAttribute(
+    'href',
+    '?tab=boards&page=3'
+  );
+  expect(getBoardsServer).toHaveBeenCalledWith(2, '17');
+  expect(screen.queryByText('상품 목록')).not.toBeInTheDocument();
+});
+
+test('can return to an existing board page after the requested page disappears', async () => {
+  jest.mocked(getBoardsServer).mockResolvedValue({
+    boards: [],
+    meta: { page: 2, totalPages: 1 }
+  });
+  renderProfile('tab=boards&page=2');
+  expect(
+    await screen.findByRole('link', { name: '마지막 페이지로 이동' })
+  ).toHaveAttribute('href', '?tab=boards&page=1');
+});
+
+test.each([17, 18, null])(
+  'shows the board settings link only to the profile owner (viewer %s)',
+  async (viewerId) => {
+    jest.mocked(useCurrentUser).mockReturnValue({
+      data: viewerId === null ? null : { ok: true, user: { id: viewerId } }
+    } as ReturnType<typeof useCurrentUser>);
+    jest.mocked(getBoardsServer).mockResolvedValue({
+      boards: [
+        {
+          id: 42,
+          title: '작성한 게시글',
+          description: '',
+          category: '자유수다',
+          createdAt: new Date().toISOString(),
+          user: { name: '작성자' },
+          images: [],
+          viewCount: 0,
+          commentCount: 0,
+          likeCount: 0
+        }
+      ],
+      meta: { page: 1, totalPages: 1 }
+    });
+
+    renderProfile('tab=boards');
+    const post = await screen.findByRole('link', { name: '작성한 게시글' });
+    const settings = screen.queryByRole('link', { name: '작성한 게시글 설정' });
+    expect(post).toHaveAttribute('href', '/board/42');
+    if (viewerId === 17) {
+      expect(settings).toHaveAttribute('href', '/board/42/setting');
+      expect(post).not.toContainElement(settings);
+    } else {
+      expect(settings).not.toBeInTheDocument();
+    }
+  }
+);

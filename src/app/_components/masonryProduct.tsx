@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useEffect, useState, useRef, ReactNode } from 'react';
 import Masonry, { ResponsiveMasonry } from 'react-responsive-masonry';
 import NextImage from 'next/image';
+import ProductProBadge from './ProductProBadge';
 
 // interface InfiniteMasonry {}
 interface MasonryComponentProps {
@@ -54,7 +55,7 @@ const MasonryProduct = ({
                 <div key={product.id} className="product" ref={viewref}>
                   {divWidth ? (
                     <Link href={`/product/${product.id}`} passHref>
-                      <div className="imgwrap">
+                      <div className="imgwrap relative">
                         <NextImage
                           alt=""
                           src={`/uploads/${product.image}`}
@@ -66,6 +67,7 @@ const MasonryProduct = ({
                           style={{ width: '100%', height: '100%' }}
                           priority
                         />
+                        {product.auth && <ProductProBadge />}
                       </div>
                     </Link>
                   ) : (

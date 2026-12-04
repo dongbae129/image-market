@@ -5,12 +5,14 @@ interface PaginationProps {
   currentPage: number;
   totalPages: number;
   maxPageDisplay?: number;
+  pageHref?: (page: number) => string;
 }
 
 export function Pagination({
   currentPage,
   totalPages,
-  maxPageDisplay = 5
+  maxPageDisplay = 5,
+  pageHref = (page) => `?page=${page}`
 }: PaginationProps) {
   const currentGroup = Math.ceil(currentPage / maxPageDisplay);
   const startPage = (currentGroup - 1) * maxPageDisplay + 1;
@@ -21,7 +23,8 @@ export function Pagination({
     (_, i) => startPage + i
   );
 
-  const createPageUrl = (page: number) => `?page=${page}`;
+  const createPageUrl = (page: number) =>
+    pageHref(Math.min(Math.max(page, 1), totalPages));
 
   return (
     <nav

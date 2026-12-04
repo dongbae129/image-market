@@ -41,6 +41,7 @@ export const GET = async (req: NextRequest) => {
         id: true,
         image: true,
         title: true,
+        auth: true,
         ratio: true,
         description: true,
         commentsCount: true,

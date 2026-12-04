@@ -2,8 +2,9 @@ import React from 'react';
 
 type UserImageProps = {
   user: { name: string | null; image?: string | null };
+  email?: string | null;
 };
-function UserImage({ user }: UserImageProps) {
+function UserImage({ user, email }: UserImageProps) {
   return (
     <div className="useraccountinfo">
       <div className="userimage">
@@ -15,6 +16,7 @@ function UserImage({ user }: UserImageProps) {
       </div>
       <div className="person">
         <strong>{user.name}</strong>
+        {email && <span className="useremail">{email}</span>}
       </div>
     </div>
   );

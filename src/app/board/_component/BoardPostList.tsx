@@ -1,8 +1,7 @@
 'use client';
-import BoardPostCard from './BoardPostCard';
+import BoardPostCard, { type BoardCardPost } from './BoardPostCard';
 import { useQuery } from '@tanstack/react-query';
 import { getBoardsServer } from '@app/board/_lib/getBoardsServer';
-import { Board } from '@prisma/client';
 import BoardNotice from '@app/board/_component/BoardNotice';
 import { useSearchParams } from 'next/navigation';
 import { Pagination } from '@app/board/_component/Pagination';
@@ -24,7 +23,7 @@ export default function BoardPostList() {
     <div className="w-full space-y-3">
       <BoardNotice />
 
-      {data?.boards.map((board: Board) => (
+      {data?.boards.map((board: BoardCardPost) => (
         <BoardPostCard key={board.id} post={board} />
       ))}
 

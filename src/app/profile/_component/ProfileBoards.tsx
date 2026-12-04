@@ -1,0 +1,82 @@
+'use client';
+
+import Link from 'next/link';
+import { useQuery } from '@tanstack/react-query';
+import BoardPostCard, {
+  type BoardCardPost
+} from '@app/board/_component/BoardPostCard';
+import { Pagination } from '@app/board/_component/Pagination';
+import { getBoardsServer } from '@app/board/_lib/getBoardsServer';
+import type { PaginationMeta } from '@app/board/types/board';
+import { useCurrentUser } from '@libs/client/useCurrentUser';
+
+export default function ProfileBoards({
+  userId,
+  page
+}: {
+  userId: string;
+  page: number;
+}) {
+  const { data: currentUser } = useCurrentUser();
+  const isOwner = currentUser?.ok && currentUser.user?.id === Number(userId);
+  const { data, isPending, isError, refetch } = useQuery<{
+    boards: BoardCardPost[];
+    meta: PaginationMeta;
+  }>({
+    queryKey: ['boards', { userId, page }],
+    queryFn: () => getBoardsServer(page, userId)
+  });
+
+  if (isPending)
+    return (
+      <p role="status" className="py-6 text-sm text-slate-600">
+        게시글을 불러오는 중입니다.
+      </p>
+    );
+  if (isError)
+    return (
+      <div className="py-6">
+        <p role="alert">게시글을 불러오지 못했습니다.</p>
+        <button
+          type="button"
+          className="mt-2 text-sm underline"
+          onClick={() => void refetch()}
+        >
+          다시 불러오기
+        </button>
+      </div>
+    );
+
+  if (data.meta.page > data.meta.totalPages) {
+    return (
+      <div className="py-6 text-sm text-slate-600">
+        <p>이 페이지에 표시할 게시글이 없습니다.</p>
+        <Link
+          href={`?tab=boards&page=${data.meta.totalPages}`}
+          className="mt-2 inline-block underline"
+        >
+          마지막 페이지로 이동
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-3">
+      {data.boards.length ? (
+        data.boards.map((post) => (
+          <BoardPostCard key={post.id} post={post} canEdit={isOwner} />
+        ))
+      ) : (
+        <p className="py-6 text-sm text-slate-600">표시할 게시글이 없습니다.</p>
+      )}
+      {data.meta.totalPages > 1 && (
+        <Pagination
+          currentPage={data.meta.page}
+          totalPages={data.meta.totalPages}
+          pageHref={(page) => `?tab=boards&page=${page}`}
+        />
+      )}
+    </div>
+  );
+}

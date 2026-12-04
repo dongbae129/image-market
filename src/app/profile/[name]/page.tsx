@@ -12,7 +12,7 @@ import {
   useInfiniteQuery
 } from '@tanstack/react-query';
 import { newAxios } from '@libs/client/fetcher';
-import { useParams, useRouter } from 'next/navigation';
+import { notFound } from 'next/navigation';
 import { getUserProducts } from '@app/profile/_lib/getUserProducts';
 import { getUserServer } from '@app/_libs/getUserServer';
 import Main from '@components/Main';
@@ -32,8 +32,9 @@ export interface GetProductsResponse {
 }
 export default async function MyProducts({ params }: Props) {
   const { name } = await params;
-  const cookie = await cookies();
-  console.log(cookie, 'COCOCO');
+  if (!/^\d+$/.test(name) || Number(name) <= 0 || Number(name) > 2_147_483_647)
+    notFound();
+  cookies();
   const queryClient = new QueryClient();
   await Promise.all([
     queryClient.prefetchInfiniteQuery({

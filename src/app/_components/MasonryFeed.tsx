@@ -4,6 +4,7 @@ import { useInView } from 'react-intersection-observer';
 import { useEffect, useRef, useState, useMemo } from 'react';
 import { useWindowVirtualizer } from '@tanstack/react-virtual'; // 가상화 훅 추가
 import { getProducts } from '@app/_libs/getProducts';
+import ProductProBadge from './ProductProBadge';
 import { normalizeRatio } from '@app/_libs/normalizeRatio';
 import styles from './MasonryFeed.module.scss';
 import Image from 'next/image';
@@ -300,6 +301,7 @@ export default function MasonryGrid({ ssrItemCount = 0 }) {
                   // placeholder="blur"
                   // blurDataURL="data:..."
                 />
+                {item.auth && <ProductProBadge />}
               </Link>
             </div>
           );

@@ -65,6 +65,28 @@ export default function MetadataEditor({
   const [productAuth, setProductAuth] = useState(initialProduct?.auth ?? false);
   const [tagInput, setTagInput] = useState('');
   const [uploadProgress, setUploadProgress] = useState(0);
+  const canDeleteProduct =
+    mode === 'edit' && uploadType === 'product' && Boolean(productId);
+  const deleteProduct = useMutation({
+    mutationFn: (id: string) => privateApi.delete(`/api/product/${id}`),
+    onSuccess: (_, id) => {
+      void queryClient.invalidateQueries({
+        predicate: ({ queryKey: [key, productKey] }) =>
+          key === 'getProducts' ||
+          key === 'getSearchProducts' ||
+          key === 'userProducts' ||
+          (key === 'product' && String(productKey) === id),
+        refetchType: 'none'
+      });
+      router.replace('/');
+    }
+  });
+  const deleteError = axios.isAxiosError<{ message?: string }>(
+    deleteProduct.error
+  )
+    ? deleteProduct.error.response?.data?.message
+    : undefined;
+  const deleteInProgress = deleteProduct.isPending || deleteProduct.isSuccess;
 
   const handleTabSwitch = (newType: UploadType) => {
     setUploadType(newType);
@@ -444,9 +466,15 @@ export default function MetadataEditor({
         </div>
       </div>
 
+      {deleteProduct.isError && (
+        <p role="alert" className="mb-2 text-xs text-rose-700">
+          {deleteError || '상품을 삭제하지 못했습니다. 다시 시도해 주세요.'}
+        </p>
+      )}
       <div className="pt-4 border-t border-slate-100 flex items-center justify-between mt-auto">
         <button
           type="button"
+          disabled={deleteInProgress}
           onClick={() =>
             mode === 'edit' && uploadType === 'board' && boardId
               ? router.push(`/board/${boardId}`)
@@ -481,16 +509,35 @@ export default function MetadataEditor({
               삭제
             </button>
           )}
-          <button
-            disabled={uploadMutation.isPending}
-            className="px-4 py-2 text-xs font-bold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50 rounded-lg shadow-sm transition-all"
-          >
-            임시저장
-          </button>
+          {canDeleteProduct ? (
+            <button
+              type="button"
+              disabled={uploadMutation.isPending || deleteInProgress}
+              onClick={() => {
+                if (
+                  productId &&
+                  window.confirm(
+                    '상품을 삭제하면 목록에서 내려가며, 기존 구매자의 다운로드 권한은 유지됩니다. 삭제할까요?'
+                  )
+                )
+                  deleteProduct.mutate(productId);
+              }}
+              className="px-4 py-2 text-xs font-bold text-rose-700 bg-white border border-rose-200 rounded-lg disabled:opacity-50"
+            >
+              {deleteInProgress ? '삭제 중...' : '삭제'}
+            </button>
+          ) : (
+            <button
+              disabled={uploadMutation.isPending}
+              className="px-4 py-2 text-xs font-bold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50 rounded-lg shadow-sm transition-all"
+            >
+              임시저장
+            </button>
+          )}
 
           <button
             onClick={handleSubmit}
-            disabled={uploadMutation.isPending}
+            disabled={uploadMutation.isPending || deleteInProgress}
             className="relative overflow-hidden px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 disabled:cursor-not-allowed text-white text-xs font-extrabold rounded-lg shadow-[0_4px_14px_0_rgb(79,70,229,0.39)] hover:shadow-[0_6px_20px_rgba(79,70,229,0.23)] transition-all flex items-center gap-1.5"
           >
             {uploadMutation.isPending && (

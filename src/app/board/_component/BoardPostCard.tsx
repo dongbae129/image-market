@@ -1,23 +1,35 @@
 import Link from 'next/link';
-import { Eye, MessageSquare, Heart } from 'lucide-react';
+import { Eye, MessageSquare, Heart, Settings } from 'lucide-react';
 import { timeForToday } from '@libs/client/timeForToday';
-import { Board, User } from '@prisma/client';
+import type { Board, User } from '@prisma/client';
 import Image from 'next/image';
 import { getCategoryData } from '@app/board/_lib/utils';
 import sanitizeHtml from 'sanitize-html';
 
-interface BoardCardProps {
-  post: Board & {
-    user: User;
-    images: {
-      image: string;
-    }[];
-  };
-}
+export type BoardCardPost = Pick<
+  Board,
+  | 'id'
+  | 'category'
+  | 'title'
+  | 'description'
+  | 'viewCount'
+  | 'commentCount'
+  | 'likeCount'
+> & {
+  createdAt: Date | string;
+  user: Pick<User, 'name'>;
+  images: { image: string }[];
+};
 
-export default function BoardPostCard({ post }: BoardCardProps) {
+export default function BoardPostCard({
+  post,
+  canEdit = false
+}: {
+  post: BoardCardPost;
+  canEdit?: boolean;
+}) {
   const { color, name } = getCategoryData(post.category);
-  const time = timeForToday(post.createdAt);
+  const time = timeForToday(new Date(post.createdAt));
   return (
     <div className="w-full bg-white border border-slate-200/80 rounded-2xl p-5 hover:border-indigo-300 hover:shadow-md transition-all duration-200 group">
       <div className="flex items-start justify-between gap-4">
@@ -104,9 +116,9 @@ export default function BoardPostCard({ post }: BoardCardProps) {
         )} */}
       </div>
 
-      <div className="flex items-center justify-between pt-4 mt-4 border-t border-slate-100 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-4 mt-4 border-t border-slate-100 text-xs">
         <div className="flex items-center gap-2">
-          {(post?.user?.name as string).startsWith('배동현') ? (
+          {post.user.name?.startsWith('배동현') ? (
             <img
               src="/localimages/janmang.jpg"
               alt="Author"
@@ -125,7 +137,7 @@ export default function BoardPostCard({ post }: BoardCardProps) {
           )}
         </div>
 
-        <div className="flex items-center gap-4 font-semibold text-slate-400">
+        <div className="ml-auto flex items-center gap-3 font-semibold text-slate-400 sm:gap-4">
           <span className="flex items-center gap-1 hover:text-slate-600">
             <Eye className="w-3.5 h-3.5" /> {post.viewCount}
           </span>
@@ -135,6 +147,15 @@ export default function BoardPostCard({ post }: BoardCardProps) {
           <span className="flex items-center gap-1 hover:text-rose-500">
             <Heart className="w-3.5 h-3.5" /> {post.likeCount}
           </span>
+          {canEdit && (
+            <Link
+              href={`/board/${post.id}/setting`}
+              aria-label={`${post.title} 설정`}
+              className="flex size-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-600 transition hover:bg-indigo-50 hover:text-indigo-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600"
+            >
+              <Settings size={16} aria-hidden="true" />
+            </Link>
+          )}
         </div>
       </div>
     </div>

@@ -1,5 +1,5 @@
 'use client';
-import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { useInView } from 'react-intersection-observer';
 import { useEffect, useRef, useState, useMemo } from 'react';
 import { useWindowVirtualizer } from '@tanstack/react-virtual'; // 가상화 훅 추가
@@ -8,7 +8,9 @@ import styles from '@app/_components/MasonryFeed.module.scss';
 import Image from 'next/image';
 // import PreloadLink from '@components/PreLoadLink';
 import Link from 'next/link';
-import { Product } from '@prisma/client';
+import { Settings } from 'lucide-react';
+import ProductProBadge from '@components/ProductProBadge';
+import { useCurrentUser } from '@libs/client/useCurrentUser';
 import { getUserProducts } from '@app/profile/_lib/getUserProducts';
 
 // type ProductProps = {
@@ -59,7 +61,8 @@ export default function UserMasnoryProducts({
     columnWidth: 0,
     columnCount: 0
   });
-  const queryClient = useQueryClient();
+  const { data: currentUser } = useCurrentUser();
+  const isOwner = currentUser?.ok && currentUser.user?.id === Number(name);
   // --- 1. Window Virtualizer 설정 ---
   // 별도의 element ref 없이 브라우저 window 스크롤을 감지합니다.
   const virtualizer = useWindowVirtualizer({
@@ -70,13 +73,16 @@ export default function UserMasnoryProducts({
 
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage, status } =
     useInfiniteQuery({
-      queryKey: ['userProducts', name],
-      queryFn: ({ pageParam = 0 }) => getUserProducts(name, pageParam),
+      queryKey: isOwner
+        ? ['userProducts', name, 'owner']
+        : ['userProducts', name],
+      queryFn: ({ pageParam = 0 }) =>
+        getUserProducts(name, pageParam, Boolean(isOwner)),
       initialPageParam: 0,
       getNextPageParam: (lastPage) => {
-        const lastPageLength = lastPage?.products?.length;
-        if (lastPageLength === 0 || lastPageLength < 6) return undefined;
-        return lastPageLength >= 6 && lastPage.products[lastPageLength - 1].id;
+        const { products } = lastPage;
+        if (products.length < 6) return undefined;
+        return products[products.length - 1].id;
       }
     });
 
@@ -164,7 +170,7 @@ export default function UserMasnoryProducts({
 
       const top = columnHeights[shortestColumnIndex];
       const left = shortestColumnIndex * (columnWidth + GAP);
-      const itemHeight = columnWidth * normalizeRatio(item?.ratio);
+      const itemHeight = columnWidth * normalizeRatio(Number(item.ratio));
 
       columnHeights[shortestColumnIndex] += itemHeight + GAP;
       newPositions.push({ top, left, width: columnWidth, height: itemHeight });
@@ -215,17 +221,6 @@ export default function UserMasnoryProducts({
     }
     return visibleResults;
   }, [allItems, positions, virtualizer.scrollOffset, isHydrated, ssrItemCount]);
-
-  const clickTest = (data: Product) => {
-    console.log(data.id, 'datatest');
-    queryClient.setQueryData(['product', data.id], (prev) => {
-      return {
-        ok: true,
-        product: data
-      };
-    });
-    // queryClient.invalidateQueries({ queryKey: ['product', data.id] });
-  };
 
   return (
     <>
@@ -279,35 +274,51 @@ export default function UserMasnoryProducts({
                 backgroundColor: item.dominantColor || '#e0e0e0'
               }}
             >
-              <Link
-                onClick={() => clickTest(item)}
-                href={`/product/${item.id}`}
-                scroll={false}
-                className="w-full h-full block relative" // Image fill을 위해 relative
-                // imageSrc={`${process.env.NEXT_PUBLIC_R2_DEV_PUBLIC_URL}/${item.image}`}
-              >
-                {/* --- 4. next/image 최적화 적용 --- */}
-                {/* <img
+              {item.status === 'FAILED' ? (
+                <div className="flex h-full flex-col items-center justify-center gap-1 bg-slate-100 p-4 text-center text-slate-700">
+                  <span className="text-sm font-semibold">{item.title}</span>
+                  <span className="text-xs">이미지 처리 실패</span>
+                  {item.auth && <ProductProBadge />}
+                </div>
+              ) : (
+                <a
+                  href={`/product/${item.id}`}
+                  className="w-full h-full block relative" // Image fill을 위해 relative
+                  // imageSrc={`${process.env.NEXT_PUBLIC_R2_DEV_PUBLIC_URL}/${item.image}`}
+                >
+                  {/* --- 4. next/image 최적화 적용 --- */}
+                  {/* <img
                   src={`https://d18ktmttqdka9f.cloudfront.net/${item.image}`}
                   alt="modal-img"
                 /> */}
 
-                <Image
-                  src={`474x/${convertedUrl}`}
-                  // src={'/localimages/emptyuser.png'}
-                  // src={`${process.env.NEXT_PUBLIC_R2_DEV_PUBLIC_URL}/${item.image}`}
-                  alt={`Pin ${item.id}`}
-                  fill
-                  sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 250px"
-                  className="object-cover"
-                  // 초기 아이템만 우선 로딩
-                  priority={index < 6}
-                  loading={index < 6 ? 'eager' : 'lazy'}
-                  // 블러 처리 (필요시 base64 추가)
-                  // placeholder="blur"
-                  // blurDataURL="data:..."
-                />
-              </Link>
+                  <Image
+                    src={`474x/${convertedUrl}`}
+                    // src={'/localimages/emptyuser.png'}
+                    // src={`${process.env.NEXT_PUBLIC_R2_DEV_PUBLIC_URL}/${item.image}`}
+                    alt={item.title}
+                    fill
+                    sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 250px"
+                    className="object-cover"
+                    // 초기 아이템만 우선 로딩
+                    priority={index < 6}
+                    loading={index < 6 ? 'eager' : 'lazy'}
+                    // 블러 처리 (필요시 base64 추가)
+                    // placeholder="blur"
+                    // blurDataURL="data:..."
+                  />
+                  {item.auth && <ProductProBadge />}
+                </a>
+              )}
+              {isOwner && (
+                <Link
+                  href={`/product/${item.id}/setting`}
+                  aria-label={`${item.title} 설정`}
+                  className="absolute right-2 top-2 z-20 flex size-8 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md transition hover:bg-indigo-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+                >
+                  <Settings size={16} aria-hidden="true" />
+                </Link>
+              )}
             </div>
           );
         })}

@@ -14,6 +14,13 @@ export async function GET(request: NextRequest) {
   const pageLlimit = 7;
   try {
     const { searchParams } = new URL(request.url);
+    const rawUserId = searchParams.get('userId');
+    const userId = rawUserId === null ? null : Number(rawUserId);
+    if (
+      userId !== null &&
+      (!Number.isInteger(userId) || userId <= 0 || userId > 2_147_483_647)
+    )
+      return NextResponse.json({ error: 'Invalid userId' }, { status: 400 });
     const parseResult = getPostsQuerySchema.safeParse({
       page: searchParams.get('page') ?? undefined,
       limit: pageLlimit
@@ -31,15 +38,19 @@ export async function GET(request: NextRequest) {
 
     const { page, limit } = parseResult.data;
     const skip = (page - 1) * limit;
+    const where = {
+      deletionStatus: 'ACTIVE',
+      ...(userId !== null && { userId })
+    };
 
     // $transaction을 통해 데이터 목록 조회와 총 개수 조회를 일관성 있게 병렬 처리
     const [totalItems, boards] = await client.$transaction([
-      client.board.count({ where: { deletionStatus: 'ACTIVE' } }),
+      client.board.count({ where }),
       client.board.findMany({
-        where: { deletionStatus: 'ACTIVE' },
+        where,
         take: limit,
         skip,
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         include: {
           user: {
             select: {

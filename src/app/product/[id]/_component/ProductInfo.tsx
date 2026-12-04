@@ -9,7 +9,7 @@ import { useForm } from 'react-hook-form';
 import ProductModal from './ProductModal';
 import { getProduct } from '@app/product/[id]/_lib/getProduct';
 import sanitizeHtml from 'sanitize-html';
-import { privateApi } from '@libs/client/axiosIntercepotr';
+import { useCurrentUser } from '@libs/client/useCurrentUser';
 export interface UserHashtagHit {
   user: {
     id: number;
@@ -41,21 +41,9 @@ function ProductInfo({ productId, data: initialData }: ProductInfoProps) {
   });
   const data = initialData?.product ? initialData : queryData;
   const product = data?.product;
-  const { data: currentUserData } = useQuery<{
-    ok: boolean;
-    user?: { id: number };
-  }>({
-    queryKey: ['current-user'],
-    queryFn: async () => {
-      const response = await privateApi.get('/api/user');
-      return response.data;
-    },
-    enabled: Boolean(product),
-    retry: false,
-    staleTime: 60_000
-  });
-  const canManage =
-    Boolean(product) && currentUserData?.user?.id === product?.userId;
+  const { data: currentUserData } = useCurrentUser();
+  const currentUser = currentUserData?.ok ? currentUserData.user : undefined;
+  const canManage = Boolean(product && currentUser?.id === product.userId);
   const onClickDelete = () => setModalOpen((prev) => !prev);
   return (
     <>
@@ -69,7 +57,10 @@ function ProductInfo({ productId, data: initialData }: ProductInfoProps) {
       {product && (
         <>
           <div className="productInfo">
-            <UserImage user={product.user} />
+            <UserImage
+              user={product.user}
+              email={canManage ? currentUser?.email : undefined}
+            />
             <ProductBtnModifty
               onClickDelete={onClickDelete}
               productId={productId}

@@ -1,18 +1,22 @@
-export const getUserProducts = async (userId, pageParam = 0): Promise<any> => {
+import type { Product } from '@prisma/client';
+
+export const getUserProducts = async (
+  userId: string,
+  pageParam = 0,
+  includeFailed = false
+): Promise<{ products: Product[] }> => {
   try {
     const res = await fetch(
-      `${process.env.NEXT_PUBLIC_API_URL}/api/user/${userId}/products?cursor=${pageParam}`,
-      {
-        next: {
-          tags: ['userProducts', userId]
-        }
-      }
+      `${process.env.NEXT_PUBLIC_API_URL || ''}/api/user/${userId}/products?cursor=${pageParam}${includeFailed ? '&includeFailed=1' : ''}`,
+      includeFailed
+        ? { cache: 'no-store', credentials: 'include' }
+        : {
+            next: {
+              tags: ['userProducts', userId]
+            }
+          }
     );
-    // const data = res.json();
-    // data.then((v) => {
-    //   console.log(v, 'VEVE');
-    //   return v;
-    // });
+    if (!res.ok) throw new Error('Failed to load profile products');
     return res.json();
   } catch (error) {
     console.error(error);

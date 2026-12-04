@@ -1,6 +1,8 @@
-export const getBoardsServer = async (page: number) => {
+export const getBoardsServer = async (page: number, userId?: string) => {
+  const params = new URLSearchParams({ page: String(page) });
+  if (userId) params.set('userId', userId);
   const res = await fetch(
-    `${process.env.NEXT_PUBLIC_API_URL}/api/board?page=${page}`,
+    `${process.env.NEXT_PUBLIC_API_URL || ''}/api/board?${params}`,
     {
       next: {
         tags: ['boards']

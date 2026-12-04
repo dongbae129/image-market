@@ -39,7 +39,6 @@ export default function IntercetProductPage() {
     staleTime: Infinity,
     retry: false
   });
-  console.log(userInfo, 'modal userinfo cache');
   const getProductComments = async ({
     pageParam = 0
   }: {

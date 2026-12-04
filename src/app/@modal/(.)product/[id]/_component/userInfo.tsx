@@ -1,33 +1,36 @@
 'use client';
 import { useFeedDetail } from '@app/@modal/(.)product/[id]/_lib/useFeedQuery';
-import { User } from 'lucide-react';
+import { profileAvatarSrc } from '@libs/profileAvatar';
+import { useCurrentUser } from '@libs/client/useCurrentUser';
 
 type Props = {
   productId: string;
 };
 export default function UserInfo({ productId }: Props) {
   const { data } = useFeedDetail(productId);
-  console.log(data, 'userimage');
+  const { data: currentUser } = useCurrentUser();
+  const author = data?.product?.user;
+  const email =
+    currentUser?.ok && author && currentUser.user?.id === author.id
+      ? currentUser.user.email
+      : undefined;
   return (
     <div className="flex items-center space-x-2">
-      <div className="flex overflow-hidden h-8 w-8 items-center justify-center rounded-full bg-gray-200">
-        {data?.product?.user?.image ? (
-          <img
-            src={data?.product?.user?.image}
-            alt={`${data?.product?.user?.id}` || 'userimage'}
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <User size={16} className="text-gray-500" />
-        )}
-        {/* {data?.product.user.image ?? 
-        <img src={data?.product?.user?.image} alt={data?.product.user.id! || "userimage"} className='w-full h-full object-cover'/> 
-        : 
-        <User size={16} className="text-gray-500" />} */}
+      <div className="flex overflow-hidden h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gray-200">
+        <img
+          src={profileAvatarSrc(author?.image)}
+          alt=""
+          className="w-full h-full object-cover"
+        />
       </div>
-      <span className="font-bold text-gray-900">
-        {data?.product?.user?.email}
-      </span>
+      <div className="flex min-w-0 flex-col">
+        <span className="font-bold text-gray-900">
+          {author && (author.name || '사용자')}
+        </span>
+        {email && (
+          <span className="break-all text-xs text-gray-600">{email}</span>
+        )}
+      </div>
     </div>
   );
 }

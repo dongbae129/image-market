@@ -1,9 +1,10 @@
 import { Product, User } from '@prisma/client';
 
-type ProductClient = {
+export type ProductClient = {
   ok: boolean;
   product: Product & {
-    user: User;
+    user: Pick<User, 'id' | 'name' | 'image'> &
+      Partial<Pick<User, 'deletionStatus'>>;
   };
   timeExpired?: 'R' | 'F' | 'P';
 };

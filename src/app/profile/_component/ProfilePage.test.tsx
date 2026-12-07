@@ -15,6 +15,7 @@ jest.mock(
     }
 );
 jest.mock('@app/board/_lib/getBoardsServer', () => ({
+  ...jest.requireActual('@app/board/_lib/getBoardsServer'),
   getBoardsServer: jest.fn()
 }));
 jest.mock('@libs/client/useCurrentUser', () => ({ useCurrentUser: jest.fn() }));
@@ -37,6 +38,15 @@ function renderProfile(query: string) {
     </QueryClientProvider>
   );
 }
+
+const boardMeta = (page: number, totalPages: number) => ({
+  page,
+  totalPages,
+  limit: 7,
+  totalItems: totalPages * 7,
+  hasNext: page < totalPages,
+  hasPrev: page > 1
+});
 
 test('shows the existing product feed by default and links to the board tab', () => {
   renderProfile('');
@@ -68,7 +78,7 @@ test('uses the profile author and preserves the board tab in pagination', async 
         likeCount: 0
       }
     ],
-    meta: { page: 2, totalPages: 3 }
+    meta: boardMeta(2, 3)
   });
   renderProfile('tab=boards&page=2');
   expect(
@@ -85,7 +95,7 @@ test('uses the profile author and preserves the board tab in pagination', async 
 test('can return to an existing board page after the requested page disappears', async () => {
   jest.mocked(getBoardsServer).mockResolvedValue({
     boards: [],
-    meta: { page: 2, totalPages: 1 }
+    meta: boardMeta(2, 1)
   });
   renderProfile('tab=boards&page=2');
   expect(
@@ -114,7 +124,7 @@ test.each([17, 18, null])(
           likeCount: 0
         }
       ],
-      meta: { page: 1, totalPages: 1 }
+      meta: boardMeta(1, 1)
     });
 
     renderProfile('tab=boards');

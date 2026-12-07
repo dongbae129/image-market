@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   useInfiniteQuery,
   useMutation,
@@ -13,7 +13,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Eye,
-  Loader2,
   Heart,
   MessageCircle,
   Send,
@@ -21,7 +20,6 @@ import {
   X
 } from 'lucide-react';
 import { getFetch, newAxios } from '@libs/client/fetcher';
-import Image from 'next/image';
 import { getCategoryData } from '@app/board/_lib/utils';
 import axios from 'axios';
 import { useInView } from 'react-intersection-observer';
@@ -31,6 +29,7 @@ import BoardCommentItem from '@app/board/[id]/_component/BoardCommentItem';
 import { BoardChat } from '@prisma/client';
 import BoardMainNav from '@app/board/[id]/_component/BoardMainNav';
 import BoardCommentForm from '@app/board/[id]/_component/BoardCommentForm';
+import BoardImageThumbnail from './BoardImageThumbnail';
 
 type BoardImage = {
   id: number;
@@ -84,9 +83,6 @@ type Props = { boardId: string };
 const avatarClass =
   'flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-slate-200 to-slate-300 font-bold text-slate-600';
 
-const getImageSrc = (image: string) =>
-  image.startsWith('http') || image.startsWith('/') ? image : `/474x/${image}`;
-
 export const formatDate = (value: Date | string) =>
   new Intl.DateTimeFormat('ko-KR', {
     year: 'numeric',
@@ -96,12 +92,7 @@ export const formatDate = (value: Date | string) =>
 
 export default function BoardDetailPage({ boardId }: Props) {
   const queryClient = useQueryClient();
-  const thumbnailRef = useRef<HTMLDivElement>(null);
-  const [selectedImage, setSelectedImage] = useState<number | null>(null);
-  const [lightboxImageLoaded, setLightboxImageLoaded] = useState(false);
-  const [lightboxImageFailed, setLightboxImageFailed] = useState(false);
-  const [loadedImages, setLoadedImages] = useState<Record<number, boolean>>({});
-  const [failedImages, setFailedImages] = useState<Record<number, boolean>>({});
+  const [selectedImageId, setSelectedImageId] = useState<number | null>(null);
   const [comment, setComment] = useState('');
   const { ref: inViewRef, inView } = useInView({ threshold: 0.5 });
   const { data: boardData, isLoading } = useQuery<BoardDetailResponse>({
@@ -178,7 +169,28 @@ export default function BoardDetailPage({ boardId }: Props) {
 
   const board = boardData?.board;
   console.log(board, '@BO');
-  const images = board?.images ?? [];
+  const images = board?.images;
+  const readyImages = useMemo(() => {
+    return (images ?? [])
+      .map((image, index) => ({ ...image, label: `게시글 사진 ${index + 1}` }))
+      .filter((image) => image.status === 'READY');
+  }, [images]);
+  const galleryIndex = readyImages.findIndex(
+    (image) => image.id === selectedImageId
+  );
+  const lightboxImage = readyImages[galleryIndex];
+  const moveImage = useCallback(
+    (direction: number) => {
+      setSelectedImageId((imageId) => {
+        const index = readyImages.findIndex((image) => image.id === imageId);
+        if (index === -1) return null;
+        const next =
+          (index + direction + readyImages.length) % readyImages.length;
+        return readyImages[next].id;
+      });
+    },
+    [readyImages]
+  );
   const tags = board?.boardTag?.hashtag
     ? board.boardTag.hashtag
         .split(',')
@@ -188,23 +200,11 @@ export default function BoardDetailPage({ boardId }: Props) {
   // const { color, name } = getCategoryData(board?.category as string);
 
   useEffect(() => {
-    if (selectedImage === null) return;
-    setLightboxImageLoaded(false);
-    setLightboxImageFailed(false);
-  }, [selectedImage]);
-
-  useEffect(() => {
-    if (selectedImage === null) return;
+    if (!lightboxImage) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setSelectedImage(null);
-      if (event.key === 'ArrowLeft')
-        setSelectedImage((index) =>
-          index === null ? null : (index - 1 + images.length) % images.length
-        );
-      if (event.key === 'ArrowRight')
-        setSelectedImage((index) =>
-          index === null ? null : (index + 1) % images.length
-        );
+      if (event.key === 'Escape') setSelectedImageId(null);
+      if (event.key === 'ArrowLeft') moveImage(-1);
+      if (event.key === 'ArrowRight') moveImage(1);
     };
     document.addEventListener('keydown', onKeyDown);
     document.body.style.overflow = 'hidden';
@@ -212,7 +212,7 @@ export default function BoardDetailPage({ boardId }: Props) {
       document.removeEventListener('keydown', onKeyDown);
       document.body.style.overflow = '';
     };
-  }, [selectedImage, images.length]);
+  }, [lightboxImage, moveImage]);
 
   if (isLoading) return <main className="min-h-screen bg-[#f7f8fa]" />;
   if (!board)
@@ -222,16 +222,10 @@ export default function BoardDetailPage({ boardId }: Props) {
       </main>
     );
 
-  const moveImage = (direction: number) =>
-    setSelectedImage((index) =>
-      index === null
-        ? null
-        : (index + direction + images.length) % images.length
-    );
   const authorName = board.user.name || '사용자';
-  const boardUserTrue =
-    currentUser?.user?.id === board.userId ||
-    board.user.deletionStatus === 'COMPLETED';
+  const isAuthor = currentUser?.user?.id === board.userId;
+  const boardUserTrue = isAuthor || board.user.deletionStatus === 'COMPLETED';
+  const replacementHref = isAuthor ? `/board/${board.id}/setting` : undefined;
   return (
     <main className="min-h-screen bg-[#f7f8fa] pb-20 text-slate-800">
       <div className="mx-auto w-full max-w-[1200px] px-4 py-6 sm:px-6 lg:px-0">
@@ -251,9 +245,15 @@ export default function BoardDetailPage({ boardId }: Props) {
                 {board.title}
               </h1>
               <div className="mt-5 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
-                <span className={`${avatarClass} h-7 w-7 overflow-hidden text-[10px]`}>
+                <span
+                  className={`${avatarClass} h-7 w-7 overflow-hidden text-[10px]`}
+                >
                   {board.user.image ? (
-                    <img src={board.user.image} alt="" className="h-full w-full object-cover" />
+                    <img
+                      src={board.user.image}
+                      alt=""
+                      className="h-full w-full object-cover"
+                    />
                   ) : (
                     authorName.slice(0, 1)
                   )}
@@ -282,97 +282,19 @@ export default function BoardDetailPage({ boardId }: Props) {
                   __html: sanitizeHtml(board.description)
                 }}
               />
-              {images.length > 0 && (
+              {images && images.length > 0 && (
                 <section className="mt-7 border-t border-slate-100 pt-6">
-                  {/* <div className="mb-3 flex items-center justify-between text-xs">
-                    <strong className="text-slate-700">사진</strong>
-                    <span className="text-[10px] text-slate-400">
-                      {images.length}장
-                    </span>
-                  </div> */}
-                  <div className="relative">
-                    {/* <button
-                      type="button"
-                      aria-label="이전 사진"
-                      onClick={() =>
-                        thumbnailRef.current?.scrollBy({
-                          left: -370,
-                          behavior: 'smooth'
-                        })
-                      }
-                      className="absolute left-[-8px] top-1/2 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-slate-600 shadow-sm"
-                    >
-                      <ChevronLeft size={17} />
-                    </button> */}
-                    <div
-                      ref={thumbnailRef}
-                      className="no-scrollbar flex gap-2.5 overflow-x-auto px-0.5 pb-1"
-                    >
-                      {images.map((image, index) => (
-                        <button
-                          key={image.id}
-                          type="button"
-                          disabled={image.status !== 'READY'}
-                          onClick={() => setSelectedImage(index)}
-                          className="relative h-28 w-28 shrink-0 overflow-hidden rounded-[10px] bg-slate-100 disabled:cursor-default"
-                        >
-                          {(image.status !== 'READY' ||
-                            (!loadedImages[image.id] &&
-                              !failedImages[image.id])) && (
-                            <div className="absolute inset-0 flex animate-pulse items-center justify-center bg-slate-200">
-                              {!failedImages[image.id] &&
-                                image.status !== 'FAILED' && (
-                                  <Loader2
-                                    aria-label="이미지 처리 중"
-                                    className="h-5 w-5 animate-spin text-slate-500"
-                                  />
-                                )}
-                            </div>
-                          )}
-                          {image.status === 'READY' &&
-                            !failedImages[image.id] && (
-                              <Image
-                                className={`object-cover object-top transition-opacity duration-200 ${loadedImages[image.id] ? 'opacity-100' : 'opacity-0'}`}
-                                src={`474x/${image.image}`}
-                                alt={`게시글 사진 ${index + 1}`}
-                                fill
-                                sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 250px"
-                                onLoad={() =>
-                                  setLoadedImages((loaded) => ({
-                                    ...loaded,
-                                    [image.id]: true
-                                  }))
-                                }
-                                onError={() =>
-                                  setFailedImages((failed) => ({
-                                    ...failed,
-                                    [image.id]: true
-                                  }))
-                                }
-                              />
-                            )}
-                          {(image.status === 'FAILED' ||
-                            failedImages[image.id]) && (
-                            <span className="absolute inset-0 flex items-center justify-center px-2 text-center text-[10px] text-slate-500">
-                              이미지를 불러오지 못했습니다
-                            </span>
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                    {/* <button
-                      type="button"
-                      aria-label="다음 사진"
-                      onClick={() =>
-                        thumbnailRef.current?.scrollBy({
-                          left: 370,
-                          behavior: 'smooth'
-                        })
-                      }
-                      className="absolute right-[-8px] top-1/2 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-slate-600 shadow-sm"
-                    >
-                      <ChevronRight size={17} />
-                    </button> */}
+                  <div className="no-scrollbar flex gap-2.5 overflow-x-auto px-0.5 pb-1">
+                    {images.map((image, index) => (
+                      <BoardImageThumbnail
+                        key={`${image.id}:${image.image}:${image.status}`}
+                        image={image.image}
+                        status={image.status}
+                        label={`게시글 사진 ${index + 1}`}
+                        replacementHref={replacementHref}
+                        onOpen={() => setSelectedImageId(image.id)}
+                      />
+                    ))}
                   </div>
                 </section>
               )}
@@ -442,15 +364,15 @@ export default function BoardDetailPage({ boardId }: Props) {
           </aside>
         </div>
       </div>
-      {selectedImage !== null && images[selectedImage] && (
+      {lightboxImage && (
         <div
           className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/90 p-4"
-          onClick={() => setSelectedImage(null)}
+          onClick={() => setSelectedImageId(null)}
         >
           <button
             type="button"
             aria-label="닫기"
-            onClick={() => setSelectedImage(null)}
+            onClick={() => setSelectedImageId(null)}
             className="absolute right-6 top-6 rounded-full bg-white/15 p-3 text-white hover:bg-white/25"
           >
             <X size={22} />
@@ -466,23 +388,11 @@ export default function BoardDetailPage({ boardId }: Props) {
           >
             <ChevronLeft size={28} />
           </button>
-          {!lightboxImageLoaded && !lightboxImageFailed && (
-            <div className="h-[60vh] w-[70vw] max-w-4xl animate-pulse rounded-xl bg-white/15" />
-          )}
-          {!lightboxImageFailed ? (
-            <img
-              src={`https://d18ktmttqdka9f.cloudfront.net/736x/${images[selectedImage].image}`}
-              alt={`게시글 사진 ${selectedImage + 1}`}
-              onLoad={() => setLightboxImageLoaded(true)}
-              onError={() => setLightboxImageFailed(true)}
-              onClick={(event) => event.stopPropagation()}
-              className={`max-h-[84vh] max-w-[84vw] rounded-md object-cover ${lightboxImageLoaded ? 'opacity-100' : 'absolute opacity-0'}`}
-            />
-          ) : (
-            <div className="rounded-lg bg-white/10 px-6 py-4 text-sm text-white/80">
-              이미지를 불러오지 못했습니다.
-            </div>
-          )}
+          <LightboxImage
+            key={`${lightboxImage.id}:${lightboxImage.image}`}
+            image={lightboxImage.image}
+            label={lightboxImage.label}
+          />
           <button
             type="button"
             aria-label="다음 이미지"
@@ -495,13 +405,58 @@ export default function BoardDetailPage({ boardId }: Props) {
             <ChevronRight size={28} />
           </button>
           <span className="absolute bottom-7 rounded-full bg-black/30 px-3 py-1 text-xs text-white">
-            {selectedImage + 1} / {images.length}
+            {galleryIndex + 1} / {readyImages.length}
           </span>
         </div>
       )}
     </main>
   );
 }
+
+function LightboxImage({ image, label }: { image: string; label: string }) {
+  const [requestState, setRequestState] = useState<
+    'loading' | 'loaded' | 'failed'
+  >('loading');
+  const [retryToken, setRetryToken] = useState(0);
+  const url = `https://d18ktmttqdka9f.cloudfront.net/736x/${image}`;
+
+  if (requestState === 'failed') {
+    return (
+      <div className="flex flex-col items-center gap-2 rounded-lg bg-white/10 px-6 py-4 text-sm text-white/80">
+        <p>이미지를 불러오지 못했습니다.</p>
+        <button
+          type="button"
+          aria-label={`${label} 다시 불러오기`}
+          className="rounded px-3 py-1 font-semibold text-white underline underline-offset-2 hover:bg-white/15 focus-visible:outline focus-visible:outline-white"
+          onClick={(event) => {
+            event.stopPropagation();
+            setRequestState('loading');
+            setRetryToken((previous) => Math.max(Date.now(), previous + 1));
+          }}
+        >
+          다시 불러오기
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      {requestState === 'loading' && (
+        <div className="h-[60vh] w-[70vw] max-w-4xl animate-pulse rounded-xl bg-white/15" />
+      )}
+      <img
+        src={retryToken ? `${url}?retry=${retryToken}` : url}
+        alt={label}
+        onLoad={() => setRequestState('loaded')}
+        onError={() => setRequestState('failed')}
+        onClick={(event) => event.stopPropagation()}
+        className={`max-h-[84vh] max-w-[84vw] rounded-md object-cover ${requestState === 'loaded' ? 'opacity-100' : 'absolute opacity-0'}`}
+      />
+    </>
+  );
+}
+
 function Spinner() {
   return (
     <svg

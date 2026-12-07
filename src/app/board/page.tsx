@@ -119,12 +119,17 @@ async function getBoardData() {
 }
 
 // Next.js App Router - Server Component (SSR)
-export default async function BoardPage({ searchParams }) {
+export default async function BoardPage({
+  searchParams
+}: {
+  searchParams: { page?: string | string[] };
+}) {
   // 서버에서 데이터 즉시 페칭 (SSR)
   const params = await searchParams;
   console.log(params, 'params');
-  const page = params.page ? Number(params.page) : 1;
-  const { posts, bestPosts, keywords, totalPostCount } = await getBoardData();
+  const pageParam = Number(params.page);
+  const page = Number.isSafeInteger(pageParam) && pageParam > 0 ? pageParam : 1;
+  const { bestPosts, keywords, totalPostCount } = await getBoardData();
   const queryClient = new QueryClient();
 
   await queryClient.prefetchQuery({
@@ -140,7 +145,7 @@ export default async function BoardPage({ searchParams }) {
         <HydrationBoundary state={dehydratedState}>
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 w-full">
             <div className="lg:col-span-8 w-full">
-              <BoardPostList posts={posts} />
+              <BoardPostList />
             </div>
 
             <div className="lg:col-span-4 w-full">

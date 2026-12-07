@@ -1,6 +1,6 @@
 # Image Market 프로젝트 컨텍스트
 
-기준일 **2026-12-01** · 브랜치 `feat/Analysis` · 기준 커밋 `fdd4a9a`
+초기 분석 **2026-12-01** (`fdd4a9a`) · 프로필 및 이미지 실패 복구 갱신 **2026-12-06** (`develop`, 기준 커밋 `4439b7c`와 작업 트리)
 
 이미지 피드, 커뮤니티 게시판, 사용자 프로필, Pro 이미지 구매와 다운로드를 제공하는 Next.js 앱이다. 이미지 바이너리 전송은 브라우저와 S3 사이에서 이루어지고, 변환과 객체 정리는 SQS에 연결된 Lambda가 처리한다. 이 문서는 로컬 코드와 배포 기록을 기준으로 작성했다. 운영 AWS·Supabase·Express 설정, 트래픽, 비용, 데이터 분포는 확인하지 않았다. 부하 예시의 가정과 운영에서 계측할 값은 7절에 명시했다.
 
@@ -48,6 +48,18 @@ flowchart LR
 
 근거 [업로드 UI](src/app/upload/_component/MetaDataEditor.tsx) · [티켓 API](src/app/api/product/init/route.ts) · [상품 API](src/app/api/product/route.ts) · [게시판 API](src/app/api/board/route.ts) · [main Lambda](.superpowers/sdd/2026-11-17-board-edit-and-deletion-policy/lambda-main-updated.mjs) · [DLQ Lambda](.superpowers/sdd/2026-11-17-board-edit-and-deletion-policy/lambda-dlq-updated.mjs)
 
+### 작성자의 이미지 실패 복구
+
+| 화면 | 상태와 복구 동선 |
+| --- | --- |
+| 상품 상세 | 대표 이미지 한 장이 필수다. 일반 상세에서 `PROCESSING`은 기존 로딩 화면을, `FAILED`는 실패 안내를 보여준다. 실패한 상품의 작성자는 **이미지 다시 올리기**로 기존 상품 수정 화면에 이동해 새 대표 이미지를 저장한다. 홈 피드에는 `READY + ACTIVE` 상품만 들어가므로 홈에서 여는 상품 모달은 이 복구 동선에 포함하지 않는다. |
+| 게시글 상세 | 본문·댓글과 정상 첨부는 계속 표시된다. `PROCESSING` 첨부는 스켈레톤, `FAILED` 첨부는 정적인 실패 표시가 나온다. 작성자는 **이미지 교체**로 기존 게시글 수정 화면을 열고 실패한 첨부만 제거한 뒤 새 이미지로 교체할 수 있다. 기존 수정 API가 유지할 첨부의 ID를 보존한다. |
+| 게시판 목록·프로필 게시판 탭 | 첫 첨부의 상태를 공용 카드에서 렌더링한다. `PROCESSING`은 썸네일 자리에 로딩, `FAILED`는 실패 표시, `READY`는 실제 썸네일이다. 첨부가 없으면 썸네일 영역을 만들지 않는다. 현재 페이지에 처리 중인 대표 이미지가 있으면 **5초** 간격으로 목록을 다시 읽고, 대표 이미지 처리가 끝나면 폴링을 중단한다. |
+
+`READY` 이미지의 브라우저 로딩 오류는 변환 실패와 구분된다. **다시 불러오기**는 해당 이미지 주소에 재요청 매개변수를 붙여 브라우저에서만 다시 요청한다. 실패한 파일을 교체할 때에는 기존 수정 API와 새 S3 업로드 티켓을 사용한다.
+
+근거 [상품 상세](<src/app/product/[id]/_component/ProductPage.tsx>) · [게시글 상세](<src/app/board/[id]/_component/BoardDetailPage.tsx>) · [게시판 목록](src/app/board/_component/BoardPostList.tsx) · [게시판 대표 이미지](src/app/board/_component/BoardCoverImage.tsx)
+
 ### 프로필 사진
 
 - `POST /api/user/avatar`가 로그인·Origin·파일 형식을 확인하고 `UserAvatarJob`과 revision을 발급한다. 티켓은 **60초**, **1 MiB**, 지정 MIME 일치 조건이고 임시 경로는 `temp/profile-<jobId>.<ext>`다. 브라우저가 직접 업로드하고 `POST /api/user/avatar/[jobId]`가 작업 소유자와 S3 객체 크기를 확인한 뒤 큐에 넣는다.
@@ -61,7 +73,7 @@ flowchart LR
 | 화면 | 조회와 페이지네이션 |
 | --- | --- |
 | 홈 `/` | SSR이 `getProducts`와 현재 사용자 정보를 미리 읽는다. `GET /api/product?id=0`이 `READY + ACTIVE` 상품을 **6개**씩 반환한다. 화면 하단 sentinel을 IntersectionObserver로 감지해 직전 응답의 마지막 ID를 커서로 보낸다. 6개 미만이면 종료한다. SSR은 첫 페이지를 렌더링하고 이후 masonry가 뷰포트 위아래 **800px** 여유를 포함해 화면에 필요한 카드만 렌더링한다. |
-| 공개 프로필 `/profile/[name]` | 동적 세그먼트 이름은 `name`이지만 실제 조회에는 사용자 ID로 사용한다. `GET /api/user/[userId]/products?cursor=0`은 **6개**씩 읽고 커스텀 가상화를 적용한다. 홈과 달리 `saleStatus=ACTIVE`만 필터링하므로 PROCESSING/FAILED 상품도 응답에 포함될 수 있다. |
+| 공개 프로필 `/profile/[name]` | 동적 세그먼트 이름은 `name`이며 실제 값은 사용자 ID다. 상품 탭은 **6개**씩 읽고 커스텀 가상화를 적용한다. 본인 프로필에서만 실패 상품이 추가로 표시된다. 게시판 탭은 작성자 필터와 기존 게시글 카드·페이지네이션을 사용한다. 본인 상품·게시글 카드의 톱니바퀴는 기존 수정 화면을 연다. |
 | 이미지 검색 `/product?search=...` | 클라이언트가 같은 상품 API에 `search`를 붙인다. 서버는 현재 **제목 부분 문자열**만 조회하고 한 번에 **6개**를 반환한다. 검색 UI의 종료 임계값은 **3개**여서 마지막 페이지에 3~5개가 있으면 추가 조회가 발생할 수 있다. 전용 `masonryProduct`는 홈과 달리 가상화가 없고 `/uploads/` 경로 및 `priority`를 사용한다. 활성 공통 헤더의 검색 컴포넌트에는 제출 동작이 연결되어 있지 않다. |
 | 게시판 `/board?page=1` | SSR이 `GET /api/board?page=N`을 미리 읽고 번호 기반 UI가 이어받는다. `ACTIVE` 게시물의 `count`와 `createdAt desc` 기준 **7개**를 조회하며 offset은 `(page - 1) × 7`이다. `meta`에 총 건수·페이지 수·이동 가능 여부가 들어간다. 화면의 카테고리 탭은 로컬 상태이고, 현행 API는 검색·카테고리 필터를 적용하지 않는다. 히어로 총 건수·사이드바 인기글·키워드와 홈 트렌딩에는 고정 데이터가 있다. |
 | 상세와 댓글 | Product 상세 API는 `ACTIVE` 상품의 작성자·조회수·태그·활성 버전 정보를 반환한다. 일반 상세 페이지는 별도 POST로 조회수를 기록한다. Board 상세 SSR·클라이언트는 같은 GET을 사용하며, 해당 GET은 조회수 증가와 **전체 댓글** 읽기를 한 트랜잭션에서 수행한다. 별도 Product/Board 댓글 API도 `comment` ID 커서로 **3개**씩 조회한다. 일반 Product 상세와 Board 상세는 이미지 처리 중 **2초**마다 상세를 다시 읽는다. |
@@ -134,7 +146,7 @@ flowchart LR
 | 높음 | **동시 중복 도착 시 파생본 정리 경쟁.** 같은 업로드를 두 작업이 모두 `PROCESSING`으로 읽고 같은 키에 쓰는 경우, 조건부 DB 갱신에서 진 작업의 분기가 승자가 참조 중인 S3 결과물을 삭제할 수 있다. 소스가 보장하는 중복 전달 특성상 상태 확인과 객체 삭제의 경계를 검토해야 한다. [AWS SQS 이벤트 소스 문서](https://docs.aws.amazon.com/lambda/latest/dg/with-sqs.html) |
 | 높음 | **디코딩과 이미지 수명 주기.** 일반 이미지 처리에서는 객체 전체를 버퍼로 만들고 이미지별로 통계·LQIP·두 번의 인코딩·원본 복사를 수행한다. SQS 배치의 레코드는 순차, Board 한 레코드의 이미지는 병렬이다. 일반 이미지에 아바타와 같은 명시적인 픽셀·프레임 한도가 없고 LQIP는 Board에도 계산되지만 저장하지 않는다. 버킷 내 임시/파생/철회 상품별 잔존량은 별도 계측이 필요하다. |
 | 중간 | **일반 AVIF 경로의 형식 불일치.** 로컬 Sharp 0.33.5에서 생성한 소형 AVIF는 `metadata().format='heif'`, `compression='av1'`을 반환했다. 아바타 핸들러는 이를 허용하지만 일반 핸들러의 허용 목록은 `avif`만 포함해, 같은 디코더 동작을 하는 Lambda에서는 정상 AVIF가 실패할 수 있다. Lambda 번들·배포 구성은 별도 확인한다. |
-| 중간 | **목록·검색·브라우저 비용.** 홈/프로필의 ID 커서에는 명시적인 정렬이 없고 Board 정렬에는 ID 타이브레이커가 없다. Board는 매 페이지 count와 offset, 상품 검색은 제목 부분 일치를 수행한다. 피드 가상화 후에도 누적된 카드 배열과 위치·노출 범위 계산이 남는다. 검색은 이전 이미지 경로와 우선 로딩을 사용한다. |
+| 중간 | **목록·검색·브라우저 비용.** 홈의 ID 커서에는 명시적인 정렬이 없다. 프로필 상품은 ID 순서, Board는 작성일과 ID 순서를 사용한다. Board 목록은 매 페이지 count와 offset을 실행하며, 처리 중인 대표 이미지가 있으면 해당 조회가 주기적으로 반복된다. 상품 검색은 제목 부분 일치를 수행한다. 피드 가상화 후에도 누적된 카드 배열과 위치·노출 범위 계산이 남는다. 검색은 이전 이미지 경로와 우선 로딩을 사용한다. |
 | 중간 | **캐시와 응답 스키마.** 여러 SSR 화면이 Route Handler를 HTTP로 다시 부른다. Board·상품 상세는 `no-store`이고 홈 fetch에는 태그가 있지만 명시적 태그 무효화 사용은 확인되지 않았다. Board 목록 타입의 `data`와 실제 응답의 `boards`, `BoardPostList`의 데이터 존재 전제, 구형 `id/search`와 현재 `page` 계약이 어긋나는 지점은 기능 변경 시 주의한다. |
 | 중간 | **인증과 DB 연결 비용.** 보호 API는 서명 검사 외에 사용자 DB 읽기가 있고, `GET /api/user`는 상세 계정 조회와 최신 아바타 작업 조회를 추가한다. 로컬 refresh `Map`은 프로세스 재시작·수평 확장·Express 위임과 일관성이 맞지 않을 수 있다. Supabase 연결 수는 Next 인스턴스·Prisma 풀에, Lambda의 DB 동시 호출량은 큐 처리 동시성에 영향을 받는다. |
 

@@ -6,8 +6,10 @@ import ProductInfo from '@app/product/[id]/_component/ProductInfo';
 import { getProduct } from '@app/product/[id]/_lib/getProduct';
 import { UserHashtagHit } from '@app/product/[id]/page';
 import LoadingSkeleton from '@components/LoadingSkeleton';
+import { useCurrentUser } from '@libs/client/useCurrentUser';
 import { Product } from '@prisma/client';
 import { useQuery } from '@tanstack/react-query';
+import Link from 'next/link';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 type ProductDetailType = {
@@ -21,6 +23,28 @@ type ProductPageProps = {
 
 const formatCount = (value?: number) =>
   new Intl.NumberFormat('ko-KR').format(value ?? 0);
+
+function ProductImageFailure({ product }: { product: Product }) {
+  const { data: currentUser } = useCurrentUser();
+  const canManage = currentUser?.ok && currentUser.user?.id === product.userId;
+
+  return (
+    <main className="product-detail">
+      <section className="product-empty product-image-recovery">
+        <h1>이미지 처리에 실패했습니다.</h1>
+        <p>{product.title}</p>
+        {canManage && (
+          <Link
+            className="product-image-recovery-action"
+            href={`/product/${product.id}/setting`}
+          >
+            이미지 다시 올리기
+          </Link>
+        )}
+      </section>
+    </main>
+  );
+}
 
 export default function ProductPage({ id }: ProductPageProps) {
   const artworkRef = useRef<HTMLElement>(null);
@@ -70,9 +94,11 @@ export default function ProductPage({ id }: ProductPageProps) {
       observer?.disconnect();
       window.removeEventListener('resize', syncPanelHeight);
     };
-  }, [product?.id]);
+  }, [product?.id, product?.status]);
 
   if (product?.status === 'PROCESSING') return <LoadingSkeleton />;
+  if (product?.status === 'FAILED')
+    return <ProductImageFailure product={product} />;
   if (!product)
     return (
       <main className="product-detail">
@@ -84,7 +110,11 @@ export default function ProductPage({ id }: ProductPageProps) {
     <main className="product-detail">
       <section className="product-detail-grid" aria-label="작품 상세">
         <div className="product-main-column">
-          <ProductImage product={product} artworkRef={artworkRef} />
+          <ProductImage
+            key={product.image}
+            product={product}
+            artworkRef={artworkRef}
+          />
         </div>
         <aside
           className="product-sidebar"

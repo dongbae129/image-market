@@ -58,8 +58,10 @@ export async function GET(request: NextRequest) {
             }
           },
           images: {
+            orderBy: { id: 'asc' },
             select: {
-              image: true
+              image: true,
+              status: true
             }
           },
           boardTag: {

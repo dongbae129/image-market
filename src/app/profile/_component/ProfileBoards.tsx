@@ -2,12 +2,12 @@
 
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import BoardPostCard, {
-  type BoardCardPost
-} from '@app/board/_component/BoardPostCard';
+import BoardPostCard from '@app/board/_component/BoardPostCard';
 import { Pagination } from '@app/board/_component/Pagination';
-import { getBoardsServer } from '@app/board/_lib/getBoardsServer';
-import type { PaginationMeta } from '@app/board/types/board';
+import {
+  boardCoverPollInterval,
+  getBoardsServer
+} from '@app/board/_lib/getBoardsServer';
 import { useCurrentUser } from '@libs/client/useCurrentUser';
 
 export default function ProfileBoards({
@@ -19,22 +19,14 @@ export default function ProfileBoards({
 }) {
   const { data: currentUser } = useCurrentUser();
   const isOwner = currentUser?.ok && currentUser.user?.id === Number(userId);
-  const { data, isPending, isError, refetch } = useQuery<{
-    boards: BoardCardPost[];
-    meta: PaginationMeta;
-  }>({
+  const { data, isError, refetch } = useQuery({
     queryKey: ['boards', { userId, page }],
-    queryFn: () => getBoardsServer(page, userId)
+    queryFn: () => getBoardsServer(page, userId),
+    refetchInterval: (query) => boardCoverPollInterval(query.state.data)
   });
 
-  if (isPending)
-    return (
-      <p role="status" className="py-6 text-sm text-slate-600">
-        게시글을 불러오는 중입니다.
-      </p>
-    );
-  if (isError)
-    return (
+  if (!data)
+    return isError ? (
       <div className="py-6">
         <p role="alert">게시글을 불러오지 못했습니다.</p>
         <button
@@ -45,6 +37,10 @@ export default function ProfileBoards({
           다시 불러오기
         </button>
       </div>
+    ) : (
+      <p role="status" className="py-6 text-sm text-slate-600">
+        게시글을 불러오는 중입니다.
+      </p>
     );
 
   if (data.meta.page > data.meta.totalPages) {

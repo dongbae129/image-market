@@ -1,35 +1,54 @@
 'use client';
-import BoardPostCard, { type BoardCardPost } from './BoardPostCard';
+import BoardPostCard from './BoardPostCard';
 import { useQuery } from '@tanstack/react-query';
-import { getBoardsServer } from '@app/board/_lib/getBoardsServer';
+import {
+  boardCoverPollInterval,
+  getBoardsServer
+} from '@app/board/_lib/getBoardsServer';
 import BoardNotice from '@app/board/_component/BoardNotice';
 import { useSearchParams } from 'next/navigation';
 import { Pagination } from '@app/board/_component/Pagination';
 
 export default function BoardPostList() {
-  // const router = useRouter();
-  // const pathName = usePathname();
   const searchParams = useSearchParams();
-  const currentPage = Number(searchParams.get('page')) || 1;
+  const pageParam = Number(searchParams.get('page'));
+  const currentPage =
+    Number.isSafeInteger(pageParam) && pageParam > 0 ? pageParam : 1;
 
-  const { data } = useQuery({
+  const { data, isError, refetch } = useQuery({
     queryKey: ['boards', { page: currentPage }],
     queryFn: () => getBoardsServer(currentPage),
-    staleTime: 5 * 1000
+    staleTime: 5_000,
+    refetchInterval: (query) => boardCoverPollInterval(query.state.data)
   });
-  console.log(data, 'board ata');
+
+  if (!data)
+    return isError ? (
+      <div className="py-6">
+        <p role="alert">게시글을 불러오지 못했습니다.</p>
+        <button
+          type="button"
+          className="mt-2 text-sm underline"
+          onClick={() => void refetch()}
+        >
+          다시 불러오기
+        </button>
+      </div>
+    ) : (
+      <p role="status" className="py-6 text-sm text-slate-600">
+        게시글을 불러오는 중입니다.
+      </p>
+    );
+
   const { page, totalPages } = data.meta;
   return (
     <div className="w-full space-y-3">
       <BoardNotice />
 
-      {data?.boards.map((board: BoardCardPost) => (
+      {data.boards.map((board) => (
         <BoardPostCard key={board.id} post={board} />
       ))}
 
-      {/* {posts.map((post) => (
-        <BoardPostCard key={post.id} post={post} />
-      ))} */}
       <Pagination currentPage={page} totalPages={totalPages} />
       {/* <div className="flex items-center justify-center gap-1.5 pt-6">
         <button className="w-9 h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-400 text-xs font-bold transition">

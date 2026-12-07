@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { Eye, MessageSquare, Heart, Settings } from 'lucide-react';
 import { timeForToday } from '@libs/client/timeForToday';
 import type { Board, User } from '@prisma/client';
-import Image from 'next/image';
+import BoardCoverImage from './BoardCoverImage';
 import { getCategoryData } from '@app/board/_lib/utils';
 import sanitizeHtml from 'sanitize-html';
 
@@ -18,7 +18,7 @@ export type BoardCardPost = Pick<
 > & {
   createdAt: Date | string;
   user: Pick<User, 'name'>;
-  images: { image: string }[];
+  images: { image: string; status: string }[];
 };
 
 export default function BoardPostCard({
@@ -30,6 +30,7 @@ export default function BoardPostCard({
 }) {
   const { color, name } = getCategoryData(post.category);
   const time = timeForToday(new Date(post.createdAt));
+  const cover = post.images[0];
   return (
     <div className="w-full bg-white border border-slate-200/80 rounded-2xl p-5 hover:border-indigo-300 hover:shadow-md transition-all duration-200 group">
       <div className="flex items-start justify-between gap-4">
@@ -58,26 +59,12 @@ export default function BoardPostCard({
           </Link>
         </div>
 
-        {/* {post.images.length > 0 && (
-          <div className="w-full h-full block relative">
-            <Image
-              src={`474x/${convertedUrl(post.images[0].image)}`}
-              alt="Thumbnail"
-              sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 250px"
-              fill
-              className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl object-cover shrink-0 border border-slate-100"
-            />
-          </div>
-        )} */}
-        {post.images.length > 0 && (
+        {cover && (
           <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden shrink-0 border border-slate-100">
-            <Image
-              // object-fill은 원본 비율을 깨뜨리고 찌그러뜨리므로 object-cover를 권장합니다.
-              className="object-cover object-top"
-              src={`474x/${post.images[0].image}`}
-              alt="Thumbnail"
-              sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 250px"
-              fill
+            <BoardCoverImage
+              key={`${cover.image}:${cover.status}`}
+              image={cover.image}
+              status={cover.status}
             />
 
             {/* 2장 이상일 때 뱃지 노출 */}
@@ -103,17 +90,6 @@ export default function BoardPostCard({
             )}
           </div>
         )}
-        {/* {post.images.length > 0 && (
-          <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden shrink-0 border border-slate-100">
-            <Image
-              className="object-fill"
-              src={`474x/${post.images[0].image}`}
-              alt="Thumbnail"
-              sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 250px"
-              fill
-            />
-          </div>
-        )} */}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 pt-4 mt-4 border-t border-slate-100 text-xs">

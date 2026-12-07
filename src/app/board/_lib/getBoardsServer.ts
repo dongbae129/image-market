@@ -1,4 +1,19 @@
-export const getBoardsServer = async (page: number, userId?: string) => {
+import type { BoardCardPost } from '@app/board/_component/BoardPostCard';
+import type { PaginationMeta } from '@app/board/types/board';
+
+type BoardsResponse = { boards: BoardCardPost[]; meta: PaginationMeta };
+
+export const boardCoverPollInterval = (data?: {
+  boards: { images: { status: string }[] }[];
+}) =>
+  data?.boards.some((board) => board.images[0]?.status === 'PROCESSING')
+    ? 5_000
+    : false;
+
+export const getBoardsServer = async (
+  page: number,
+  userId?: string
+): Promise<BoardsResponse> => {
   const params = new URLSearchParams({ page: String(page) });
   if (userId) params.set('userId', userId);
   const res = await fetch(

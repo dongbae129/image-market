@@ -27,6 +27,7 @@ export const GET = async (req: NextRequest) => {
       skip: lastId ? 1 : 0,
       ...(lastId && { cursor: { id: lastId } }),
       where: {
+        moderationHiddenAt: null,
         status: 'READY',
         saleStatus: 'ACTIVE',
         ...(searchQuery

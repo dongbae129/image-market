@@ -161,28 +161,29 @@ model PayProduct {
 }
 
 model Product {
-  id            Int              @id @default(autoincrement())
-  image         String
-  title         String
-  description   String?
-  tag           String           @default("")
-  auth          Boolean          @default(false)
-  ratio         String           @default("1")
-  createdAt     DateTime         @default(now())
-  updatedAt     DateTime         @updatedAt
-  userId        Int
-  commentsCount Int              @default(0)
-  likesCount    Int              @default(0)
-  status        String           @default("READY")
-  saleStatus    String           @default("ACTIVE")
-  dominantColor String?
-  lqip          String?
-  chats         Chat[]
-  hashtag       HashTag?
-  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  productAuth   ProductAuth[]
-  productHit    ProductHit?
-  versions      ProductVersion[]
+  id                 Int              @id @default(autoincrement())
+  image              String
+  title              String
+  description        String?
+  tag                String           @default("")
+  auth               Boolean          @default(false)
+  ratio              String           @default("1")
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+  userId             Int
+  commentsCount      Int              @default(0)
+  likesCount         Int              @default(0)
+  status             String           @default("READY")
+  saleStatus         String           @default("ACTIVE")
+  moderationHiddenAt DateTime?
+  dominantColor      String?
+  lqip               String?
+  chats              Chat[]
+  hashtag            HashTag?
+  user               User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productAuth        ProductAuth[]
+  productHit         ProductHit?
+  versions           ProductVersion[]
 
   @@index([userId])
   @@index([saleStatus, status])
@@ -237,6 +238,7 @@ model Board {
   deletionError         String?
   deletionAttempts      Int          @default(0)
   deletionLastAttemptAt DateTime?
+  moderationHiddenAt    DateTime?
   user                  User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   boardChat             BoardChat[]
   boardHit              BoardHit?
@@ -288,28 +290,36 @@ model UserAvatarJob {
 }
 
 model Chat {
-  id          Int      @id @default(autoincrement())
-  description String
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  productId   Int
-  userId      Int
-  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                 Int       @id @default(autoincrement())
+  description        String
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  moderationHiddenAt DateTime?
+  authorDeletedAt    DateTime?
+  autoHiddenAt       DateTime?
+  moderationVersion  Int       @default(0)
+  productId          Int
+  userId             Int
+  product            Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([productId])
   @@index([userId])
 }
 
 model BoardChat {
-  id          Int      @id @default(autoincrement())
-  description String
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  boardId     Int
-  userId      Int
-  board       Board    @relation(fields: [boardId], references: [id], onDelete: Cascade)
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                 Int       @id @default(autoincrement())
+  description        String
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  moderationHiddenAt DateTime?
+  authorDeletedAt    DateTime?
+  autoHiddenAt       DateTime?
+  moderationVersion  Int       @default(0)
+  boardId            Int
+  userId             Int
+  board              Board     @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([boardId])
   @@index([userId])
@@ -324,6 +334,89 @@ model ProductAuth {
 
   @@index([productId])
   @@index([userId])
+}
+
+enum ModerationTargetType {
+  PRODUCT
+  BOARD
+  PRODUCT_COMMENT
+  BOARD_COMMENT
+}
+
+enum ModerationReportStatus {
+  PENDING
+  RESOLVED
+}
+
+enum ModerationOutcome {
+  DISMISS
+  HIDE
+  RESTORE
+  VIOLATION
+}
+
+enum CommentReportCategory {
+  HARASSMENT
+  HATE
+  THREAT_OR_PRIVACY
+  SPAM_OR_FRAUD
+  OTHER
+}
+
+enum ModerationAuditAction {
+  AUTO_HIDE
+  REVIEW
+  EVIDENCE_VIEW
+  EVIDENCE_DISCLOSURE
+  WARNING
+  COMMENT_RESTRICTION
+}
+
+model ModerationReport {
+  id                  Int                    @id @default(autoincrement())
+  reporterId          Int
+  targetType          ModerationTargetType
+  targetId            Int
+  targetParentId      Int?
+  targetVersion       Int                    @default(0)
+  targetAuthorId      Int?
+  targetAuthorDeleted Boolean                @default(false)
+  category            CommentReportCategory?
+  countEligible       Boolean                @default(false)
+  reason              String?
+  snapshotTitle       String?
+  snapshotText        String?
+  status              ModerationReportStatus @default(PENDING)
+  createdAt           DateTime               @default(now())
+  resolvedAt          DateTime?
+  resolvedById        Int?
+  outcome             ModerationOutcome?
+  hiddenAt            DateTime?
+  appealReason        String?
+  appealedAt          DateTime?
+  appealResolvedAt    DateTime?
+
+  @@unique([reporterId, targetType, targetId, targetVersion], map: "ModerationReport_reporter_target_version_key")
+  @@index([status, id])
+  @@index([targetType, targetId, status])
+  @@index([targetType, targetId, targetVersion, createdAt], map: "ModerationReport_target_version_time_idx")
+  @@index([reporterId, createdAt])
+  @@index([targetAuthorId, createdAt])
+}
+
+model ModerationAudit {
+  id           Int                   @id @default(autoincrement())
+  reportId     Int
+  adminId      Int?
+  authorId     Int?
+  action       ModerationAuditAction
+  reason       String
+  restrictedUntil DateTime?
+  revokedAt    DateTime?
+  createdAt    DateTime              @default(now())
+
+  @@index([reportId, id])
+  @@index([authorId, action, restrictedUntil], map: "ModerationAudit_author_restriction_idx")
 }
 
 model ProductHit {

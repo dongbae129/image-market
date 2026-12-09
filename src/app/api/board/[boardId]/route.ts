@@ -1,6 +1,9 @@
 import client from '@libs/server/client';
 import { checkAuth } from '@libs/server/auth';
-import { isActiveSessionAccount, sessionAccountSelect } from '@libs/server/userAccount';
+import {
+  isActiveSessionAccount,
+  sessionAccountSelect
+} from '@libs/server/userAccount';
 import { NextRequest, NextResponse } from 'next/server';
 import { SendMessageCommand, SQSClient } from '@aws-sdk/client-sqs';
 import {
@@ -19,6 +22,8 @@ type Props = {
     boardId: string;
   };
 };
+export const dynamic = 'force-dynamic';
+
 export const GET = async (req: NextRequest, { params }: Props) => {
   const { boardId } = params;
   console.log(boardId, 'boardId');
@@ -38,7 +43,8 @@ export const GET = async (req: NextRequest, { params }: Props) => {
       const updated = await tx.board.updateMany({
         where: {
           id: +boardId,
-          deletionStatus: 'ACTIVE'
+          deletionStatus: 'ACTIVE',
+          moderationHiddenAt: null
         },
         data: {
           viewCount: {
@@ -48,7 +54,11 @@ export const GET = async (req: NextRequest, { params }: Props) => {
       });
       if (!updated.count) return null;
       const updatedBoard = await tx.board.findFirst({
-        where: { id: +boardId, deletionStatus: 'ACTIVE' },
+        where: {
+          id: +boardId,
+          deletionStatus: 'ACTIVE',
+          moderationHiddenAt: null
+        },
         include: {
           user: {
             select: {
@@ -67,6 +77,7 @@ export const GET = async (req: NextRequest, { params }: Props) => {
             }
           },
           boardChat: {
+            where: { moderationHiddenAt: null, authorDeletedAt: null },
             include: {
               user: {
                 select: {
@@ -98,11 +109,12 @@ export const GET = async (req: NextRequest, { params }: Props) => {
       board.user.name = '[deleted] 사용자';
       board.user.image = null;
     }
-    board.boardChat = board.boardChat.map((comment) =>
+    const boardChat = board.boardChat.map((comment) =>
       comment.user.deletionStatus === 'COMPLETED' ||
       comment.user.deletionStatus === 'FINALIZING'
         ? {
             ...comment,
+            userId: null,
             user: {
               name: '[deleted] 사용자',
               image: null,
@@ -112,7 +124,7 @@ export const GET = async (req: NextRequest, { params }: Props) => {
         : comment
     );
     return NextResponse.json({
-      board
+      board: { ...board, boardChat }
     });
   } catch (error) {
     console.error(error, 'getBoardDetail Error');
@@ -226,7 +238,10 @@ export const PUT = async (req: NextRequest, { params }: Props) => {
         { status: 403 }
       );
     if (!isActiveSessionAccount(board.user, auth.sessionVersion))
-      return NextResponse.json({ ok: false, message: '다시 로그인해주세요.' }, { status: 401 });
+      return NextResponse.json(
+        { ok: false, message: '다시 로그인해주세요.' },
+        { status: 401 }
+      );
     if (board.deletionStatus !== 'ACTIVE')
       return NextResponse.json(
         { ok: false, message: '삭제 처리 중인 게시글은 수정할 수 없습니다.' },
@@ -468,7 +483,10 @@ export const DELETE = async (req: NextRequest, { params }: Props) => {
         }
       );
     if (!isActiveSessionAccount(board.user, auth.sessionVersion))
-      return NextResponse.json({ ok: false, message: '다시 로그인해주세요.' }, { status: 401 });
+      return NextResponse.json(
+        { ok: false, message: '다시 로그인해주세요.' },
+        { status: 401 }
+      );
     const dispatch = await dispatchBoardDeletion(board);
 
     return NextResponse.json({

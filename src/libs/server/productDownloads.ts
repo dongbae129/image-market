@@ -86,11 +86,16 @@ export async function getProductDownload({
       image: true,
       auth: true,
       status: true,
-      saleStatus: true
+      saleStatus: true,
+      moderationHiddenAt: true
     }
   });
 
-  if (!product || product.saleStatus === 'TAKEN_DOWN') {
+  if (
+    !product ||
+    product.saleStatus === 'TAKEN_DOWN' ||
+    (!productVersionId && product.moderationHiddenAt !== null)
+  ) {
     throw new ProductDownloadError(
       'PRODUCT_UNAVAILABLE',
       '다운로드할 상품을 찾을 수 없습니다.'

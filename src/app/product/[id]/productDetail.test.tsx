@@ -1,6 +1,13 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  QueryClient,
+  QueryClientProvider,
+  useMutation,
+  useQuery,
+  useQueryClient
+} from '@tanstack/react-query';
+import { privateApi } from '@libs/client/axiosIntercepotr';
 
 import ProductChat from './_component/ProductChat';
 import { Product } from '@prisma/client';
@@ -11,6 +18,7 @@ import userEvent from '@testing-library/user-event';
 import { useRouter } from 'next/router';
 
 jest.mock('@tanstack/react-query', () => ({
+  ...jest.requireActual('@tanstack/react-query'),
   useQuery: jest.fn(),
   useMutation: jest.fn(),
   useQueryClient: jest.fn()
@@ -32,8 +40,9 @@ const propData = (check: boolean) => ({
   product: {
     id: 5,
     image: 'path/imageTest',
-    auth: check
-  } as Product & UserHashtagHit
+    auth: check,
+    versions: []
+  } as Product & UserHashtagHit & { versions: [] }
 });
 describe('ProductDetail', () => {
   describe('ProductImage', () => {
@@ -60,100 +69,106 @@ describe('ProductDetail', () => {
   describe('ProductChat', () => {
     beforeEach(() => {
       (useQuery as jest.Mock).mockImplementation(() => ({
-        data: {
-          ok: true,
-          comments: [
-            {
-              id: 1,
-              user: {
-                name: 'AAA'
-              },
-              description: 'qqq'
-            },
-            {
-              id: 2,
-              user: {
-                name: 'BBB'
-              },
-              description: 'www'
-            },
-            {
-              id: 3,
-              user: {
-                name: 'CCC'
-              },
-              description: 'eee'
-            }
-          ]
-        }
+        data: { ok: true, user: { id: 10 } }
       }));
-      // (useMutation as jest.Mock).mockImplementation(() => ({}));
+      const reactQuery = jest.requireActual('@tanstack/react-query');
+      (useMutation as jest.Mock).mockImplementation(reactQuery.useMutation);
+      (useQueryClient as jest.Mock).mockImplementation(
+        reactQuery.useQueryClient
+      );
     });
     afterEach(() => {
-      jest.clearAllMocks();
+      jest.resetAllMocks();
     });
-    it('ProductChat with data', async () => {
-      render(<ProductChat data={propData(true)} />);
-      expect(await screen.findByText('댓글: 3개')).toBeInTheDocument();
-      expect(await screen.findByText('AAA')).toBeInTheDocument();
-      expect(await screen.findByText('qqq')).toBeInTheDocument();
-    });
-    it('ProdcutChatForm', async () => {
-      const mockMutate = jest.fn();
-      const mockCancelQueries = jest.fn();
-      const mockGetQueryData = jest.fn();
-      const mockSetQueryData = jest.fn();
-
-      const mockQueryClient = {
-        cancelQueries: mockCancelQueries,
-        getQueryData: mockGetQueryData,
-        setQueryData: mockSetQueryData
-      };
-      const mutateResponse = {
-        ok: true,
-        chat: {
-          description: 'chatTestt',
-          id: 7,
-          user: {
-            name: 'chateNameTest'
-          }
-        }
-      };
-      const initialData = {
-        chat: {
-          description: 'chat11',
-          id: 1,
-          user: {
-            name: 'chatName11'
-          }
-        }
-      };
-      (useQueryClient as jest.Mock).mockReturnValue(mockQueryClient);
-      (useMutation as jest.Mock).mockImplementation(() => ({
-        mutate: mockMutate
-      }));
-
-      userEvent.setup();
-      render(<ProductChatForm data={propData(false)} />);
-      const textArea = screen.getByRole('textbox');
-      expect(textArea).toBeInTheDocument();
-      await userEvent.type(textArea, 'chatTest');
-      userEvent.click(screen.getByRole('button'));
-
-      await waitFor(() =>
-        expect(mockMutate).toHaveBeenCalledWith({ chat: 'chatTest' })
-      );
-      const onSuccess = (useMutation as jest.Mock).mock.calls[0][1].onSuccess;
-
-      await onSuccess(mutateResponse, { chat: 'Test chat' });
-
-      expect(mockGetQueryData).toHaveBeenCalledWith(['getChats', 5]);
-      expect(mockSetQueryData).toHaveBeenCalled();
-      const setQueryDataCall = mockSetQueryData.mock.calls[0];
-      expect(setQueryDataCall[0]).toEqual(['getChats', 5]);
-      expect(setQueryDataCall[1]({ comments: [initialData] })).toEqual({
-        comments: [initialData, mutateResponse.chat]
+    it('offers edit and delete on the viewer’s comments and reporting on other comments', () => {
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { staleTime: Infinity } }
       });
+      queryClient.setQueryData(['getChats', 5], {
+        pages: [
+          {
+            ok: true,
+            comments: [
+              {
+                id: 1,
+                userId: 10,
+                user: { name: 'AAA', image: null },
+                description: '내 댓글',
+                createdAt: '2026-11-26T10:00:00.000Z'
+              },
+              {
+                id: 2,
+                userId: 11,
+                user: { name: 'BBB', image: null },
+                description: '다른 댓글',
+                createdAt: '2026-11-26T09:00:00.000Z'
+              }
+            ],
+            nextCursor: null
+          }
+        ],
+        pageParams: [0]
+      });
+
+      render(
+        <QueryClientProvider client={queryClient}>
+          <ProductChat data={propData(true)} />
+        </QueryClientProvider>
+      );
+
+      const [mine, another] = screen.getAllByRole('article');
+      expect(within(mine).getByText('내 댓글')).toBeVisible();
+      expect(
+        within(mine).getByRole('button', { name: '댓글 수정' })
+      ).toBeVisible();
+      expect(
+        within(mine).getByRole('button', { name: '댓글 삭제' })
+      ).toBeVisible();
+      expect(
+        within(mine).queryByRole('button', { name: '댓글 신고' })
+      ).toBeNull();
+      expect(
+        within(another).getByRole('button', { name: '댓글 신고' })
+      ).toBeVisible();
+      expect(
+        within(another).queryByRole('button', { name: '댓글 수정' })
+      ).toBeNull();
+      expect(
+        within(another).queryByRole('button', { name: '댓글 삭제' })
+      ).toBeNull();
+    });
+    it('prompts for login after a rejected product comment and keeps the draft', async () => {
+      const user = userEvent.setup();
+      const queryClient = new QueryClient();
+      const post = jest.spyOn(privateApi, 'post').mockRejectedValue(
+        Object.assign(new Error('Login required'), {
+          isAxiosError: true,
+          response: { status: 401 }
+        })
+      );
+
+      try {
+        render(
+          <QueryClientProvider client={queryClient}>
+            <ProductChatForm data={propData(false)} />
+          </QueryClientProvider>
+        );
+        const input = screen.getByRole('textbox', { name: '댓글 입력' });
+        await user.type(input, '댓글 초안');
+        await user.click(screen.getByRole('button', { name: '등록' }));
+
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+          '로그인이 필요합니다.'
+        );
+        expect(input).toHaveValue('댓글 초안');
+        expect(post).toHaveBeenCalledWith(
+          '/api/chat/product/5',
+          { description: '댓글 초안' },
+          { redirectOnAuthFailure: false }
+        );
+      } finally {
+        post.mockRestore();
+      }
     });
   });
 

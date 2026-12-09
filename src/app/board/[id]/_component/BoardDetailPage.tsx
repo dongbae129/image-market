@@ -2,31 +2,16 @@
 
 import Link from 'next/link';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  useInfiniteQuery,
-  useMutation,
-  useQuery,
-  useQueryClient
-} from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import sanitizeHtml from 'sanitize-html';
-import {
-  ChevronLeft,
-  ChevronRight,
-  Eye,
-  Heart,
-  MessageCircle,
-  Send,
-  Share2,
-  X
-} from 'lucide-react';
-import { getFetch, newAxios } from '@libs/client/fetcher';
-import { getCategoryData } from '@app/board/_lib/utils';
+import { ChevronLeft, ChevronRight, Eye, MessageCircle, X } from 'lucide-react';
+import { useComments } from '@libs/client/comments';
+import { useCurrentUser } from '@libs/client/useCurrentUser';
 import axios from 'axios';
 import { useInView } from 'react-intersection-observer';
 import UserInfocard from '@app/board/[id]/_component/UserInfocard';
 import BoardTags from '@app/board/[id]/_component/BoardTags';
 import BoardCommentItem from '@app/board/[id]/_component/BoardCommentItem';
-import { BoardChat } from '@prisma/client';
 import BoardMainNav from '@app/board/[id]/_component/BoardMainNav';
 import BoardCommentForm from '@app/board/[id]/_component/BoardCommentForm';
 import BoardImageThumbnail from './BoardImageThumbnail';
@@ -48,6 +33,7 @@ type BoardDetailResponse = {
     viewCount: number;
     likeCount: number;
     commentCount: number;
+    visibleCommentCount?: number;
     userId: number;
     user: {
       id: number;
@@ -55,29 +41,12 @@ type BoardDetailResponse = {
       image: string | null;
       deletionStatus?: string;
     };
-    boardChat: [];
+    boardChat: { id: number; description: string }[];
     boardHit: { hit: number } | null;
     boardTag: { hashtag: string } | null;
     images: BoardImage[];
   };
 };
-type BoardCommentResponse = BoardChat & {
-  user: {
-    image: string;
-    name: string;
-  };
-};
-
-type CommentResponse = {
-  ok: boolean;
-  comments: Array<{
-    id: number;
-    description: string;
-    createdAt: string;
-    user: { name: string | null; image: string | null };
-  }>;
-};
-type UserResponse = { ok: boolean; user?: { id: number } };
 type Props = { boardId: string };
 
 const avatarClass =
@@ -91,19 +60,14 @@ export const formatDate = (value: Date | string) =>
   }).format(new Date(value));
 
 export default function BoardDetailPage({ boardId }: Props) {
-  const queryClient = useQueryClient();
   const [selectedImageId, setSelectedImageId] = useState<number | null>(null);
   const [comment, setComment] = useState('');
   const { ref: inViewRef, inView } = useInView({ threshold: 0.5 });
   const { data: boardData, isLoading } = useQuery<BoardDetailResponse>({
     queryKey: ['board-detail', boardId],
 
-    queryFn: async () => {
-      const res = await axios(`/api/board/${boardId}`);
-      const data = res.data;
-      console.log(data, 'client data');
-      return data;
-    },
+    queryFn: ({ signal }) =>
+      axios.get(`/api/board/${boardId}`, { signal }).then((res) => res.data),
     enabled: !!boardId,
     staleTime: 2000,
     refetchInterval: (query) =>
@@ -113,62 +77,23 @@ export default function BoardDetailPage({ boardId }: Props) {
         ? 2_000
         : false
   });
-  console.log(boardData, 'boardData');
-  // const { data: commentsData } = useQuery<CommentResponse>({
-  //   queryKey: ['board-comments', boardId],
-  //   queryFn: () => getFetch(`/api/chat/board/${boardId}?comment=0`),
-  //   enabled: !!boardId
-  // });
-  const getBoardComments = async ({ pageParam = 0 }: { pageParam: number }) => {
-    try {
-      const res = await axios(
-        `/api/chat/board/${boardId}?comment=${pageParam}`
-      );
-      return res.data;
-    } catch (error) {
-      console.error(error);
-      throw new Error('comment test fail');
-    }
-  };
   const {
     data: commentsData,
     fetchNextPage,
     hasNextPage,
+    isFetching,
     isFetchingNextPage,
     status
-  } = useInfiniteQuery({
-    queryKey: ['board-comments', boardId],
-    queryFn: getBoardComments,
-    initialPageParam: 0,
-    getNextPageParam: (lastPage) => {
-      const lastPageLength = lastPage?.comments.length;
-      if (lastPageLength === 0 || lastPageLength < 3) return undefined;
-      return lastPageLength >= 3 && lastPage.comments[lastPageLength - 1].id;
-    }
-  });
+  } = useComments('board', boardId);
   useEffect(() => {
-    if (inView && hasNextPage && !isFetchingNextPage) {
-      fetchNextPage();
+    if (inView && hasNextPage && !isFetching && status !== 'error') {
+      void fetchNextPage({ cancelRefetch: false });
     }
-  }, [inView, hasNextPage, isFetchingNextPage, fetchNextPage]);
-  const { data: currentUser, isLoading: currentUserLoading } =
-    useQuery<UserResponse>({
-      queryKey: ['userInfo'],
-      queryFn: () => getFetch('/api/user')
-    });
-  const createComment = useMutation({
-    mutationFn: (chat: string) =>
-      newAxios
-        .post(`/api/chat/board/${boardId}`, { chat })
-        .then((res) => res.data),
-    onSuccess: () => {
-      setComment('');
-      queryClient.invalidateQueries({ queryKey: ['board-comments', boardId] });
-    }
-  });
+  }, [inView, hasNextPage, isFetching, fetchNextPage, status]);
+  const { data: currentUser, isLoading: currentUserLoading } = useCurrentUser();
+  const viewerId = currentUser?.ok ? currentUser.user?.id : undefined;
 
   const board = boardData?.board;
-  console.log(board, '@BO');
   const images = board?.images;
   const readyImages = useMemo(() => {
     return (images ?? [])
@@ -197,7 +122,6 @@ export default function BoardDetailPage({ boardId }: Props) {
         .map((tag) => tag.trim())
         .filter(Boolean)
     : [];
-  // const { color, name } = getCategoryData(board?.category as string);
 
   useEffect(() => {
     if (!lightboxImage) return;
@@ -223,7 +147,8 @@ export default function BoardDetailPage({ boardId }: Props) {
     );
 
   const authorName = board.user.name || '사용자';
-  const isAuthor = currentUser?.user?.id === board.userId;
+  const isAuthor = viewerId === board.userId;
+  const commentCount = board.visibleCommentCount ?? board.boardChat.length;
   const boardUserTrue = isAuthor || board.user.deletionStatus === 'COMPLETED';
   const replacementHref = isAuthor ? `/board/${board.id}/setting` : undefined;
   return (
@@ -270,7 +195,7 @@ export default function BoardDetailPage({ boardId }: Props) {
                 </span>
                 <span className="text-slate-300">·</span>
                 <span className="inline-flex items-center gap-1">
-                  <MessageCircle size={12} /> {board.boardChat.length}
+                  <MessageCircle size={12} /> {commentCount}
                 </span>
               </div>
             </header>
@@ -320,7 +245,7 @@ export default function BoardDetailPage({ boardId }: Props) {
             <section className="mt-[42px] rounded-[18px] border border-slate-200 bg-white px-5 py-7 sm:px-[30px] sm:py-[27px]">
               <div className="mb-5 flex items-center justify-between">
                 <h2 className="text-[17px] font-extrabold text-slate-800">
-                  댓글 {board.boardChat.length}개
+                  댓글 {commentCount}개
                 </h2>
                 <button type="button" className="text-[10px] text-slate-400">
                   최신순⌄
@@ -335,10 +260,12 @@ export default function BoardDetailPage({ boardId }: Props) {
               <div>
                 {commentsData?.pages.map((page, index) => (
                   <React.Fragment key={index}>
-                    {page.comments.map((item: BoardCommentResponse) => (
+                    {page.comments.map((item) => (
                       <BoardCommentItem
                         item={item}
                         avatarClass={avatarClass}
+                        boardId={boardId}
+                        viewerId={viewerId}
                         key={item.id}
                       />
                     ))}

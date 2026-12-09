@@ -1,5 +1,6 @@
 import { Prisma, ProductEntitlement } from '@prisma/client';
 import client from '@libs/server/client';
+import { lockCommentParent } from './commentVisibility';
 
 export type ProductPaymentType = 'COIN' | 'BONUS_COUPON';
 
@@ -20,6 +21,25 @@ export class ProductPurchaseError extends Error {
 const paymentAmount = (paymentType: ProductPaymentType) =>
   paymentType === 'COIN' ? 10 : 1;
 
+const purchasableVersion = (productId: number, productVersionId: number) =>
+  ({
+    id: productVersionId,
+    productId,
+    status: 'ACTIVE',
+    product: {
+      auth: true,
+      status: 'READY',
+      saleStatus: 'ACTIVE',
+      moderationHiddenAt: null
+    }
+  }) satisfies Prisma.ProductVersionWhereInput;
+
+const unavailable = () =>
+  new ProductPurchaseError(
+    'PRODUCT_UNAVAILABLE',
+    '현재 구매할 수 없는 Pro 상품입니다.'
+  );
+
 export async function getProductPurchaseInfo({
   userId,
   productId,
@@ -30,16 +50,7 @@ export async function getProductPurchaseInfo({
   productVersionId: number;
 }) {
   const version = await client.productVersion.findFirst({
-    where: {
-      id: productVersionId,
-      productId,
-      status: 'ACTIVE',
-      product: {
-        auth: true,
-        status: 'READY',
-        saleStatus: 'ACTIVE'
-      }
-    },
+    where: purchasableVersion(productId, productVersionId),
     select: {
       id: true,
       product: {
@@ -52,12 +63,7 @@ export async function getProductPurchaseInfo({
     }
   });
 
-  if (!version) {
-    throw new ProductPurchaseError(
-      'PRODUCT_UNAVAILABLE',
-      '현재 구매할 수 없는 Pro 상품입니다.'
-    );
-  }
+  if (!version) throw unavailable();
   const entitlement = await client.productEntitlement.findUnique({
     where: {
       userId_productVersionId: { userId, productVersionId }
@@ -120,33 +126,15 @@ export async function purchaseProductVersion({
   const amountPaid = paymentAmount(paymentType);
   try {
     const entitlement = await client.$transaction(async (tx) => {
-      const version = await tx.productVersion.findFirst({
-        where: {
-          id: productVersionId,
-          productId,
-          status: 'ACTIVE',
-          product: {
-            auth: true,
-            status: 'READY',
-            saleStatus: 'ACTIVE'
-          }
-        },
-        select: {
-          id: true,
-          product: {
-            select: { title: true, userId: true }
-          }
-        }
+      const candidate = await tx.productVersion.findFirst({
+        where: purchasableVersion(productId, productVersionId),
+        select: { product: { select: { userId: true } } }
       });
-      if (!version) {
-        throw new ProductPurchaseError(
-          'PRODUCT_UNAVAILABLE',
-          '현재 구매할 수 없는 Pro 상품입니다.'
-        );
-      }
-      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${version.product.userId} FOR UPDATE`;
+      if (!candidate) throw unavailable();
+      const sellerId = candidate.product.userId;
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${sellerId} FOR UPDATE`;
       const seller = await tx.user.findUnique({
-        where: { id: version.product.userId },
+        where: { id: sellerId },
         select: { deletionStatus: true, delete: true, deletedAt: true }
       });
       if (
@@ -160,6 +148,15 @@ export async function purchaseProductVersion({
           '탈퇴 신청 계정의 상품은 구매할 수 없습니다.'
         );
       }
+
+      // Use the same product lock as moderation before authorizing the debit.
+      if (!(await lockCommentParent(tx, 'product', productId)))
+        throw unavailable();
+      const version = await tx.productVersion.findFirst({
+        where: purchasableVersion(productId, productVersionId),
+        select: { product: { select: { title: true, userId: true } } }
+      });
+      if (!version || version.product.userId !== sellerId) throw unavailable();
 
       const debit = await tx.user.updateMany({
         where:

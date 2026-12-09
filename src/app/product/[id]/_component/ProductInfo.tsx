@@ -10,6 +10,7 @@ import ProductModal from './ProductModal';
 import { getProduct } from '@app/product/[id]/_lib/getProduct';
 import sanitizeHtml from 'sanitize-html';
 import { useCurrentUser } from '@libs/client/useCurrentUser';
+import ReportButton from '@components/ReportButton';
 export interface UserHashtagHit {
   user: {
     id: number;
@@ -79,6 +80,15 @@ function ProductInfo({ productId, data: initialData }: ProductInfoProps) {
               </div>
             )}
           </div>
+          {currentUser && !canManage && (
+            <div className="mb-2 flex justify-end">
+              <ReportButton
+                targetType="PRODUCT"
+                targetId={product.id}
+                label="상품 신고"
+              />
+            </div>
+          )}
           {product.user.deletionStatus === 'PENDING' && (
             <p className="my-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
               판매자가 탈퇴를 신청했습니다. 이 계정의 상품은 현재 구매할 수

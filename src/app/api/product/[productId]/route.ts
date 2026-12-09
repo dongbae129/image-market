@@ -11,6 +11,8 @@ type Props = {
     productId: string;
   };
 };
+export const dynamic = 'force-dynamic';
+
 export const GET = async (req: NextRequest, { params }: Props) => {
   const { productId } = params;
   if (!productId)
@@ -27,7 +29,8 @@ export const GET = async (req: NextRequest, { params }: Props) => {
     const product = await client.product.findFirst({
       where: {
         id: +productId,
-        saleStatus: 'ACTIVE'
+        saleStatus: 'ACTIVE',
+        moderationHiddenAt: null
       },
       include: {
         user: {
@@ -84,7 +87,10 @@ export const POST = async (_req: NextRequest, { params }: Props) => {
 
   try {
     const result = await client.productHit.updateMany({
-      where: { productId: Number(productId) },
+      where: {
+        productId: Number(productId),
+        product: { saleStatus: 'ACTIVE', moderationHiddenAt: null }
+      },
       data: { hit: { increment: 1 } }
     });
     if (!result.count) {

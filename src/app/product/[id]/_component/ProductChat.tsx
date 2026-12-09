@@ -1,28 +1,23 @@
 'use client';
-import { Chat } from '@prisma/client';
-import axios from 'axios';
-import { useInfiniteQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useInView } from 'react-intersection-observer';
 import { RiArrowDownSLine } from 'react-icons/ri';
 import { ProductDetailType } from './ProductInfo';
 import { timeForToday } from '@libs/client/timeForToday';
+import { useComments } from '@libs/client/comments';
+import { useCurrentUser } from '@libs/client/useCurrentUser';
+import CommentContent from '@components/CommentContent';
 import { Spinner } from '@app/@modal/(.)product/[id]/page';
 
 type ProductChatProps = {
   data: ProductDetailType | undefined;
   totalCount?: number;
 };
-export interface CommentWithUser extends Chat {
-  user: { name: string; image?: string | null };
-}
-interface ChatResponse {
-  ok: boolean;
-  comments: CommentWithUser[];
-}
-
 function ProductChat({ data, totalCount }: ProductChatProps) {
   const [expanded, setExpanded] = useState(false);
+  const productId = data?.product?.id.toString() ?? '';
+  const { data: currentUser } = useCurrentUser();
+  const viewerId = currentUser?.ok ? currentUser.user?.id : undefined;
   const { ref: inViewRef, inView } = useInView({
     threshold: 0.5,
     skip: !expanded
@@ -31,29 +26,24 @@ function ProductChat({ data, totalCount }: ProductChatProps) {
     data: chats,
     fetchNextPage,
     hasNextPage,
+    isFetching,
     isFetchingNextPage,
     status
-  } = useInfiniteQuery<ChatResponse>({
-    queryKey: ['getChats', data?.product?.id],
-    queryFn: ({ pageParam = 0 }) =>
-      axios(`/api/chat/product/${data?.product?.id}?comment=${pageParam}`).then(
-        (res) => res.data
-      ),
-    initialPageParam: 0,
-    getNextPageParam: (lastPage) => {
-      const lastComment = lastPage.comments.at(-1);
-      return lastPage.comments.length === 3 ? lastComment?.id : undefined;
-    },
-    enabled: !!data?.product?.id
-  });
+  } = useComments('product', productId);
   const comments = chats?.pages.flatMap((page) => page.comments) ?? [];
   const canExpand = (totalCount ?? comments.length) > 2;
 
   useEffect(() => {
-    if (inView && expanded && hasNextPage && !isFetchingNextPage) {
-      fetchNextPage();
+    if (
+      inView &&
+      expanded &&
+      hasNextPage &&
+      !isFetching &&
+      status !== 'error'
+    ) {
+      void fetchNextPage({ cancelRefetch: false });
     }
-  }, [inView, expanded, fetchNextPage, hasNextPage, isFetchingNextPage]);
+  }, [inView, expanded, fetchNextPage, hasNextPage, isFetching, status]);
 
   return (
     <section className="product-chat">
@@ -110,9 +100,16 @@ function ProductChat({ data, totalCount }: ProductChatProps) {
                 </span>
                 <div className="product-comment-copy">
                   <div className="product-comment-author">
-                    {comment.user?.name}
+                    {comment.user?.name ?? '익명'}
                   </div>
-                  <p>{comment.description}</p>
+                  <CommentContent
+                    parent="product"
+                    parentId={productId}
+                    comment={comment}
+                    viewerId={viewerId}
+                  >
+                    <p>{comment.description}</p>
+                  </CommentContent>
                   <small>{timeForToday(new Date(comment.createdAt))}</small>
                 </div>
               </article>

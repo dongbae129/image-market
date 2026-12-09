@@ -1,6 +1,11 @@
 import { privateApi } from '@libs/client/axiosIntercepotr';
+import {
+  commentQueryKey,
+  updateBoardCommentCache
+} from '@libs/client/comments';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Send } from 'lucide-react';
+import { isAxiosError } from 'axios';
 
 type BoardCommentFormProps = {
   setComment: (value: React.SetStateAction<string>) => void;
@@ -20,9 +25,15 @@ export default function BoardCommentForm({
       privateApi
         .post(`/api/chat/board/${boardId}`, { chat })
         .then((res) => res.data),
-    onSuccess: () => {
+    onSuccess: async (data: { ok: boolean; commentCount?: number }) => {
+      if (!data.ok) return;
       setComment('');
-      queryClient.invalidateQueries({ queryKey: ['board-comments', boardId] });
+      if (data.commentCount != null) {
+        await updateBoardCommentCache(queryClient, boardId, data.commentCount);
+      }
+      await queryClient.invalidateQueries({
+        queryKey: commentQueryKey('board', boardId)
+      });
     }
   });
   return (
@@ -49,6 +60,14 @@ export default function BoardCommentForm({
           <Send size={11} /> 댓글 작성
         </button>
       </div>
+      {createComment.isError && (
+        <p role="alert" className="self-center text-xs text-rose-700">
+          {isAxiosError(createComment.error) &&
+          createComment.error.response?.status === 403
+            ? '댓글 작성이 제한된 계정입니다.'
+            : '댓글을 작성하지 못했습니다.'}
+        </p>
+      )}
     </form>
   );
 }

@@ -1,6 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { privateApi } from '@libs/client/axiosIntercepotr';
+import type { PublicComment } from '@libs/client/comments';
+import axios from 'axios';
 import BoardDetailPage from './_component/BoardDetailPage';
 
 jest.mock('next/navigation', () => ({
@@ -15,8 +18,19 @@ jest.mock('react-intersection-observer', () => ({
 }));
 
 const createdAt = '2026-11-26T10:00:00.000Z';
+const boardComment = {
+  id: 1,
+  description: '기존 댓글 내용',
+  createdAt,
+  userId: 30,
+  user: { name: '댓글 작성자', image: null }
+};
 
-function renderBoard(viewerId: number, imageStatuses: string[]) {
+function renderBoard(
+  viewerId: number,
+  imageStatuses: string[],
+  comment: PublicComment = boardComment
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity, retry: false } }
   });
@@ -49,14 +63,8 @@ function renderBoard(viewerId: number, imageStatuses: string[]) {
     pages: [
       {
         ok: true,
-        comments: [
-          {
-            id: 1,
-            description: '기존 댓글 내용',
-            createdAt,
-            user: { name: '댓글 작성자', image: null }
-          }
-        ]
+        comments: [comment],
+        nextCursor: null
       }
     ],
     pageParams: [0]
@@ -67,7 +75,110 @@ function renderBoard(viewerId: number, imageStatuses: string[]) {
       <BoardDetailPage boardId="15" />
     </QueryClientProvider>
   );
+  return queryClient;
 }
+
+test('board author cannot manage a comment written by someone else', () => {
+  renderBoard(20, []);
+
+  expect(screen.queryByRole('button', { name: '댓글 수정' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '댓글 삭제' })).toBeNull();
+  expect(screen.getByRole('button', { name: '댓글 신고' })).toBeVisible();
+});
+
+test('a signed-in reader can report a public comment with an anonymized author', () => {
+  renderBoard(20, [], {
+    ...boardComment,
+    userId: null,
+    user: { name: '[deleted] 사용자', image: null }
+  });
+
+  expect(screen.getByRole('button', { name: '댓글 신고' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: '댓글 수정' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '댓글 삭제' })).toBeNull();
+});
+
+test('failed edits keep the draft and a successful retry updates the board comment', async () => {
+  const user = userEvent.setup();
+  const patch = jest.spyOn(privateApi, 'patch');
+  patch.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({
+    data: { ok: true }
+  });
+  const get = jest.spyOn(axios, 'get').mockResolvedValue({
+    data: {
+      ok: true,
+      comments: [{ ...boardComment, description: '수정한 댓글' }],
+      nextCursor: null
+    }
+  });
+  renderBoard(30, []);
+
+  try {
+    expect(screen.queryByRole('button', { name: '댓글 신고' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: '댓글 수정' }));
+    const textbox = screen.getByRole('textbox', { name: '댓글 수정 내용' });
+    expect(textbox).toHaveValue('기존 댓글 내용');
+    await user.clear(textbox);
+    await user.type(textbox, '수정한 댓글');
+    await user.click(screen.getByRole('button', { name: '수정 저장' }));
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(textbox).toHaveValue('수정한 댓글');
+    await user.click(screen.getByRole('button', { name: '수정 저장' }));
+
+    expect(await screen.findByText('수정한 댓글')).toBeVisible();
+    expect(patch).toHaveBeenLastCalledWith(
+      '/api/chat/board/15/1',
+      { description: '수정한 댓글' },
+      expect.anything()
+    );
+  } finally {
+    patch.mockRestore();
+    get.mockRestore();
+  }
+});
+
+test('confirmed board comment deletion updates the count without recording another view', async () => {
+  const user = userEvent.setup();
+  const remove = jest
+    .spyOn(privateApi, 'delete')
+    .mockResolvedValue({ data: { ok: true, commentCount: 0 } });
+  const get = jest.spyOn(axios, 'get').mockResolvedValue({
+    data: { ok: true, comments: [], nextCursor: null }
+  });
+  const client = renderBoard(30, []);
+
+  try {
+    await user.click(screen.getByRole('button', { name: '댓글 삭제' }));
+    expect(remove).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: '삭제 취소' }));
+    expect(screen.getByText('기존 댓글 내용')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: '댓글 삭제' }));
+    await user.click(screen.getByRole('button', { name: '삭제 확인' }));
+
+    expect(
+      await screen.findByRole('heading', { name: '댓글 0개' })
+    ).toBeVisible();
+    expect(screen.queryByText('기존 댓글 내용')).toBeNull();
+    expect(remove).toHaveBeenCalledWith(
+      '/api/chat/board/15/1',
+      expect.anything()
+    );
+    expect(client.getQueryState(['board-detail', '15'])?.isInvalidated).toBe(
+      true
+    );
+    expect(client.getQueryState(['board-detail', '15'])?.fetchStatus).toBe(
+      'idle'
+    );
+    expect(get).toHaveBeenCalledWith(
+      '/api/chat/board/15?comment=0',
+      expect.anything()
+    );
+    expect(get).not.toHaveBeenCalledWith('/api/board/15', expect.anything());
+  } finally {
+    remove.mockRestore();
+    get.mockRestore();
+  }
+});
 
 test('a backend failure gives the author a static replacement slot alongside loading and usable images', async () => {
   renderBoard(20, ['READY', 'FAILED', 'PROCESSING']);

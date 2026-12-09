@@ -1,13 +1,8 @@
 import { User } from 'lucide-react';
+import type { PublicComment } from '@libs/client/comments';
 
 type FirstCommentProps = {
-  firstComment: {
-    description: string;
-    user: {
-      image: string;
-      name: string;
-    };
-  };
+  firstComment: PublicComment;
 };
 export default function FirstComment({ firstComment }: FirstCommentProps) {
   return (
@@ -17,7 +12,7 @@ export default function FirstComment({ firstComment }: FirstCommentProps) {
         {firstComment.user.image ? (
           <img
             src={firstComment.user.image}
-            alt={firstComment.user.name}
+            alt=""
             className="w-full h-full object-cover"
           />
         ) : (
@@ -27,7 +22,7 @@ export default function FirstComment({ firstComment }: FirstCommentProps) {
 
       <div className="flex items-center space-x-1.5 flex-1 min-w-0 h-full whitespace-nowrap overflow-hidden">
         <span className="font-semibold text-gray-900 shrink-0">
-          {firstComment.user.name}
+          {firstComment.user.name ?? '익명'}
         </span>
         <span className="truncate text-gray-600 flex-1">
           {firstComment.description}

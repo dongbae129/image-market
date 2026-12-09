@@ -1,8 +1,6 @@
 'use client';
 import CommentInput from '@app/@modal/(.)product/[id]/_component/commentInput';
-import CommentItem, {
-  CommentType
-} from '@app/@modal/(.)product/[id]/_component/commentItem';
+import CommentItem from '@app/@modal/(.)product/[id]/_component/commentItem';
 import FirstComment from '@app/@modal/(.)product/[id]/_component/firstComment';
 import FirstCommentSkeleton from '@app/@modal/(.)product/[id]/_component/firstCommentSkeleton';
 import LikeComment from '@app/@modal/(.)product/[id]/_component/likeComment';
@@ -13,74 +11,78 @@ import { getProduct } from '@app/product/[id]/_lib/getProduct';
 import DeleteSkeleton from '@components/DeleteSkeleton';
 import DetailModal from '@components/DetailModal';
 import LoadingSkeleton from '@components/LoadingSkeleton';
-import { privateApi } from '@libs/client/axiosIntercepotr';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import axios from 'axios';
+import { useComments } from '@libs/client/comments';
+import { useCurrentUser } from '@libs/client/useCurrentUser';
+import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'next/navigation';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useInView } from 'react-intersection-observer';
 
 export default function IntercetProductPage() {
   const [isCommentSheetOpen, setIsCommentSheetOpen] = useState(false);
   const { id } = useParams();
   const productId = id.toString();
-  const { ref: inViewRef, inView } = useInView({ threshold: 0.5 });
+  const { ref: inViewRef, inView } = useInView({
+    threshold: 0.5,
+    skip: !isCommentSheetOpen
+  });
+  const openSheetButton = useRef<HTMLButtonElement>(null);
+  const closeSheetButton = useRef<HTMLButtonElement>(null);
 
   const { data } = useQuery({
     queryKey: ['product', +id],
     queryFn: () => getProduct(productId)
   });
-  const { data: userInfo } = useQuery({
-    queryKey: ['userInfo'],
-    queryFn: async () => {
-      const res = await privateApi.get('/api/user');
-      return res.data;
-    },
-    staleTime: Infinity,
-    retry: false
-  });
-  const getProductComments = async ({
-    pageParam = 0
-  }: {
-    pageParam: number;
-  }) => {
-    try {
-      const res = await axios(
-        `/api/chat/product/${Number(id)}?comment=${pageParam}`
-      );
-      return res.data;
-    } catch (error) {
-      console.error(error);
-      throw new Error('comment test fail');
-    }
-  };
+  const { data: currentUser } = useCurrentUser();
+  const viewerId = currentUser?.ok ? currentUser.user?.id : undefined;
 
   const {
     data: comments,
     fetchNextPage,
     hasNextPage,
+    isFetching,
     isFetchingNextPage,
     status
-  } = useInfiniteQuery({
-    queryKey: ['getProductComments', id],
-    queryFn: getProductComments,
-    initialPageParam: 0,
-    getNextPageParam: (lastPage) => {
-      const lastPageLength = lastPage?.comments.length;
-      if (lastPageLength === 0 || lastPageLength < 3) return undefined;
-      return lastPageLength >= 3 && lastPage.comments[lastPageLength - 1].id;
-    }
-  });
+  } = useComments('product', productId);
 
   useEffect(() => {
-    if (inView && hasNextPage && !isFetchingNextPage) {
-      fetchNextPage();
+    if (
+      isCommentSheetOpen &&
+      inView &&
+      hasNextPage &&
+      !isFetching &&
+      status !== 'error'
+    ) {
+      void fetchNextPage({ cancelRefetch: false });
     }
-  }, [inView, hasNextPage, isFetchingNextPage, fetchNextPage]);
+  }, [
+    isCommentSheetOpen,
+    inView,
+    hasNextPage,
+    isFetching,
+    fetchNextPage,
+    status
+  ]);
 
-  // 첫 번째 대표 댓글 추출
+  useEffect(() => {
+    if (
+      isCommentSheetOpen &&
+      document.activeElement === openSheetButton.current
+    ) {
+      closeSheetButton.current?.focus();
+    }
+  }, [isCommentSheetOpen]);
+
+  const closeSheet = () => {
+    setIsCommentSheetOpen(false);
+    openSheetButton.current?.focus();
+  };
+
   const firstComment = comments?.pages[0]?.comments[0];
-  const morComment = data?.product && data.product.commentsCount > 1;
+  const commentCount = Math.max(
+    data?.product?.commentsCount ?? 0,
+    firstComment ? 1 : 0
+  );
 
   return (
     <DetailModal>
@@ -109,20 +111,22 @@ export default function IntercetProductPage() {
                 <LikeComment productId={productId} />
                 <div className="shrink-0 flex flex-col pt-2 pb-2 min-h-[71px]">
                   <div className="w-full h-full flex items-center text-sm overflow-hidden">
-                    {!morComment ? (
+                    {status === 'pending' ? (
+                      <FirstCommentSkeleton />
+                    ) : commentCount === 0 ? (
                       <div className="w-full h-full flex justify-center items-center text-gray-400">
                         첫 댓글을 남겨보세요.
                       </div>
-                    ) : status === 'pending' ? (
-                      // [상태 1] 로딩 중
-                      <FirstCommentSkeleton />
                     ) : (
-                      // [상태 2] 댓글 있음
                       <div className="w-full">
-                        <FirstComment firstComment={firstComment} />
+                        {firstComment && (
+                          <FirstComment firstComment={firstComment} />
+                        )}
                         <MoreCommentButton
-                          setIsCommentSheetOpen={setIsCommentSheetOpen}
-                          commentCount={data?.product.commentsCount || 0}
+                          buttonRef={openSheetButton}
+                          isOpen={isCommentSheetOpen}
+                          onOpen={() => setIsCommentSheetOpen(true)}
+                          commentCount={commentCount}
                         />
                       </div>
                     )}
@@ -137,23 +141,39 @@ export default function IntercetProductPage() {
                     ? 'opacity-100 pointer-events-auto'
                     : 'opacity-0 pointer-events-none'
                 }`}
-                onClick={() => setIsCommentSheetOpen(false)}
+                onClick={closeSheet}
               />
 
               {/* 바텀 시트 (여기에 전체 CommentItem이 렌더링됨) */}
-              <div
+              <section
+                id="product-comment-sheet"
+                aria-labelledby="product-comment-sheet-title"
+                aria-hidden={!isCommentSheetOpen}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Escape') return;
+                  event.stopPropagation();
+                  closeSheet();
+                }}
                 className={`absolute bottom-0 left-0 right-0 bg-white rounded-t-2xl transition-all duration-300 z-20 flex flex-col ${
                   isCommentSheetOpen
                     ? 'translate-y-0 shadow-[0_-8px_20px_-5px_rgba(0,0,0,0.15)]'
-                    : 'translate-y-[110%] shadow-none'
+                    : 'invisible translate-y-[110%] shadow-none'
                 }`}
                 style={{ height: '75%' }}
               >
                 <div className="flex justify-between items-center p-4 border-b border-gray-100 shrink-0">
                   <div className="w-8"></div>
-                  <h3 className="font-semibold text-center flex-1">댓글</h3>
+                  <h3
+                    id="product-comment-sheet-title"
+                    className="font-semibold text-center flex-1"
+                  >
+                    댓글
+                  </h3>
                   <button
-                    onClick={() => setIsCommentSheetOpen(false)}
+                    ref={closeSheetButton}
+                    type="button"
+                    aria-label="댓글 닫기"
+                    onClick={closeSheet}
                     className="w-8 h-8 flex justify-center items-center rounded-full hover:bg-gray-100"
                   >
                     ✕
@@ -169,8 +189,13 @@ export default function IntercetProductPage() {
                     <>
                       {comments?.pages.map((page, index) => (
                         <React.Fragment key={index}>
-                          {page.comments.map((item: CommentType) => (
-                            <CommentItem key={item.id} comment={item} />
+                          {page.comments.map((item) => (
+                            <CommentItem
+                              key={item.id}
+                              comment={item}
+                              productId={productId}
+                              viewerId={viewerId}
+                            />
                           ))}
                         </React.Fragment>
                       ))}
@@ -184,7 +209,7 @@ export default function IntercetProductPage() {
                     </>
                   )}
                 </div>
-              </div>
+              </section>
             </div>
 
             {/* 하단 입력창 */}
@@ -192,7 +217,10 @@ export default function IntercetProductPage() {
               className="shrink-0 bg-white border-t border-gray-100 px-4 py-3 z-30"
               onFocus={() => setIsCommentSheetOpen(true)}
             >
-              <CommentInput productId={productId} userInfo={userInfo} />
+              <CommentInput
+                productId={productId}
+                viewer={currentUser?.ok ? currentUser.user : undefined}
+              />
             </div>
           </>
         )}

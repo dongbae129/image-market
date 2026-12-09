@@ -7,6 +7,7 @@ import { privateApi, type SessionRequestConfig } from './axiosIntercepotr';
 
 type CurrentUserResponse = {
   ok: boolean;
+  canModerate?: boolean;
   user?: Pick<User, 'id' | 'name' | 'image' | 'email' | 'coin' | 'bonusCoupon'>;
 };
 

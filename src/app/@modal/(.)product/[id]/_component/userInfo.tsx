@@ -2,6 +2,7 @@
 import { useFeedDetail } from '@app/@modal/(.)product/[id]/_lib/useFeedQuery';
 import { profileAvatarSrc } from '@libs/profileAvatar';
 import { useCurrentUser } from '@libs/client/useCurrentUser';
+import ReportButton from '@components/ReportButton';
 
 type Props = {
   productId: string;
@@ -23,7 +24,7 @@ export default function UserInfo({ productId }: Props) {
           className="w-full h-full object-cover"
         />
       </div>
-      <div className="flex min-w-0 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col">
         <span className="font-bold text-gray-900">
           {author && (author.name || '사용자')}
         </span>
@@ -31,6 +32,16 @@ export default function UserInfo({ productId }: Props) {
           <span className="break-all text-xs text-gray-600">{email}</span>
         )}
       </div>
+      {currentUser?.ok &&
+        currentUser.user &&
+        author &&
+        currentUser.user.id !== author.id && (
+          <ReportButton
+            targetType="PRODUCT"
+            targetId={Number(productId)}
+            label="상품 신고"
+          />
+        )}
     </div>
   );
 }

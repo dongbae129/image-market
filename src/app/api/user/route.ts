@@ -5,6 +5,7 @@ import {
 import { DELETION_GRACE_PERIOD_MS } from '@libs/server/userDeletion';
 import { NextResponse } from 'next/server';
 import client from '@libs/server/client';
+import { isModerationAdmin } from '@libs/server/moderationAccess';
 
 export const GET = async () => {
   try {
@@ -34,28 +35,38 @@ export const GET = async () => {
     }
 
     const avatarJob = await client.userAvatarJob.findUnique({
-      where: { userId_revision: { userId: user.id, revision: user.avatarRevision } },
+      where: {
+        userId_revision: { userId: user.id, revision: user.avatarRevision }
+      },
       select: { id: true, status: true }
     });
-    return NextResponse.json({
-      ok: true,
-      deletionGracePeriodMs: DELETION_GRACE_PERIOD_MS,
-      user: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        image: user.image,
-        avatarSource: user.avatarSource,
-        avatarJobId: avatarJob && ['CREATED', 'PENDING', 'QUEUED', 'FAILED'].includes(avatarJob.status)
-          ? avatarJob.id
-          : undefined,
-        emailActive: user.emailActive,
-        coin: user.coin,
-        bonusCoupon: user.bonusCoupon,
-        loginId: user.localUser?.memId ?? user.email,
-        providerType: user.socialUser?.type ?? 'LOCAL'
-      }
-    });
+    return NextResponse.json(
+      {
+        ok: true,
+        canModerate: isModerationAdmin(user.id),
+        deletionGracePeriodMs: DELETION_GRACE_PERIOD_MS,
+        user: {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          image: user.image,
+          avatarSource: user.avatarSource,
+          avatarJobId:
+            avatarJob &&
+            ['CREATED', 'PENDING', 'QUEUED', 'FAILED'].includes(
+              avatarJob.status
+            )
+              ? avatarJob.id
+              : undefined,
+          emailActive: user.emailActive,
+          coin: user.coin,
+          bonusCoupon: user.bonusCoupon,
+          loginId: user.localUser?.memId ?? user.email,
+          providerType: user.socialUser?.type ?? 'LOCAL'
+        }
+      },
+      { headers: { 'Cache-Control': 'private, no-store' } }
+    );
   } catch (error) {
     console.error('Failed to load the authenticated user:', error);
     return NextResponse.json(

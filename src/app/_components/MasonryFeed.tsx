@@ -12,6 +12,11 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { Product } from '@prisma/client';
 
+type ProductCard = Pick<
+  Product,
+  'id' | 'image' | 'title' | 'auth' | 'ratio' | 'dominantColor'
+>;
+type ProductPage = { products: ProductCard[]; nextCursor?: string | null };
 // type ProductProps = {
 //   ok: boolean;
 //   product: Product;
@@ -45,7 +50,13 @@ function calculateOptimalLayout(containerWidth: number) {
   return { columnWidth: Math.floor(columnWidth), columnCount };
 }
 
-export default function MasonryGrid({ ssrItemCount = 0 }) {
+export default function MasonryGrid({
+  ssrItemCount = 0,
+  search
+}: {
+  ssrItemCount?: number;
+  search?: string;
+}) {
   const { ref: inViewRef, inView } = useInView({ threshold: 0.5 });
   const containerRef = useRef<HTMLDivElement>(null);
   const [enableTransitions, setEnableTransitions] = useState(false);
@@ -63,24 +74,44 @@ export default function MasonryGrid({ ssrItemCount = 0 }) {
     overscan: 0
   });
 
-  const { data, fetchNextPage, hasNextPage, isFetchingNextPage, status } =
-    useInfiniteQuery({
-      queryKey: ['getProducts'],
-      queryFn: getProducts,
-      initialPageParam: 0,
-      getNextPageParam: (lastPage) => {
-        const lastPageLength = lastPage?.products?.length;
-        if (lastPageLength === 0 || lastPageLength < 6) return undefined;
-        return lastPageLength >= 6 && lastPage.products[lastPageLength - 1].id;
-      }
-    });
+  const {
+    data,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    status,
+    isError,
+    refetch
+  } = useInfiniteQuery({
+    queryKey: search ? ['getSearchProducts', search] : ['getProducts'],
+    queryFn: async ({ pageParam, signal }): Promise<ProductPage> => {
+      if (!search)
+        return getProducts({
+          pageParam: typeof pageParam === 'number' ? pageParam : 0
+        });
+      const params = new URLSearchParams({ search });
+      if (typeof pageParam === 'string') params.set('cursor', pageParam);
+      const response = await fetch(`/api/search/products?${params}`, {
+        signal
+      });
+      if (!response.ok) throw new Error('Product search failed');
+      return response.json();
+    },
+    initialPageParam: 0 as number | string,
+    getNextPageParam: (lastPage) => {
+      if (search) return lastPage.nextCursor ?? undefined;
+      return lastPage.products.length >= 6
+        ? lastPage.products[lastPage.products.length - 1].id
+        : undefined;
+    }
+  });
 
   // 무한 스크롤 트리거
   useEffect(() => {
-    if (inView && hasNextPage && !isFetchingNextPage) {
-      fetchNextPage();
+    if (inView && hasNextPage && !isFetchingNextPage && !isError) {
+      void fetchNextPage();
     }
-  }, [inView, hasNextPage, isFetchingNextPage, fetchNextPage]);
+  }, [inView, hasNextPage, isFetchingNextPage, isError, fetchNextPage]);
 
   // Hydration 및 리사이즈 이벤트
   useEffect(() => {
@@ -159,7 +190,7 @@ export default function MasonryGrid({ ssrItemCount = 0 }) {
 
       const top = columnHeights[shortestColumnIndex];
       const left = shortestColumnIndex * (columnWidth + GAP);
-      const itemHeight = columnWidth * normalizeRatio(item?.ratio);
+      const itemHeight = columnWidth * normalizeRatio(Number(item.ratio));
 
       columnHeights[shortestColumnIndex] += itemHeight + GAP;
       newPositions.push({ top, left, width: columnWidth, height: itemHeight });
@@ -183,14 +214,17 @@ export default function MasonryGrid({ ssrItemCount = 0 }) {
     }
 
     const scrollY = virtualizer.scrollOffset || 0;
+    const containerTop = search
+      ? (containerRef.current?.getBoundingClientRect().top ?? 0) + scrollY
+      : 0;
     // 윈도우 높이 (SSR일 땐 기본값)
     const windowHeight =
       typeof window !== 'undefined' ? window.innerHeight : 1000;
 
     // 버퍼: 위아래로 800px 정도 미리 렌더링해서 스크롤 시 깜빡임 방지
     const buffer = 800;
-    const rangeStart = scrollY - buffer;
-    const rangeEnd = scrollY + windowHeight + buffer;
+    const rangeStart = scrollY - containerTop - buffer;
+    const rangeEnd = scrollY - containerTop + windowHeight + buffer;
 
     // 전체 아이템 중 현재 보고 있는 범위에 겹치는 것만 필터링
     const visibleResults = [];
@@ -209,21 +243,30 @@ export default function MasonryGrid({ ssrItemCount = 0 }) {
       }
     }
     return visibleResults;
-  }, [allItems, positions, virtualizer.scrollOffset, isHydrated, ssrItemCount]);
+  }, [
+    allItems,
+    positions,
+    virtualizer.scrollOffset,
+    isHydrated,
+    ssrItemCount,
+    search
+  ]);
 
-  const clickTest = (data: Product) => {
-    queryClient.setQueryData(['product', data.id], (prev) => {
-      // console.log(data, 'clickData', prev, 'prev');
-      // if (prev?.product?.user) return prev;
-      return {
-        ok: true,
-        product: data
-      };
+  const clickTest = (data: ProductCard) => {
+    queryClient.setQueryData(['product', data.id], {
+      ok: true,
+      product: data
     });
-    // queryClient.invalidateQueries({ queryKey: ['product', data.id] });
   };
   return (
     <>
+      {search && !allItems.length && !isError && (
+        <p role="status" className="py-10 text-center text-sm text-slate-600">
+          {status === 'pending'
+            ? '상품을 검색하는 중입니다.'
+            : '검색 결과가 없습니다.'}
+        </p>
+      )}
       <div
         ref={containerRef}
         data-masonry-container="true"
@@ -274,12 +317,10 @@ export default function MasonryGrid({ ssrItemCount = 0 }) {
                 backgroundColor: item.dominantColor || '#e0e0e0'
               }}
             >
-              <Link
-                onClick={() => clickTest(item)}
-                href={`/product/${item.id}`}
-                scroll={false}
-                className="w-full h-full block relative" // Image fill을 위해 relative
-                // imageSrc={`${process.env.NEXT_PUBLIC_R2_DEV_PUBLIC_URL}/${item.image}`}
+              <ProductCardLink
+                search={Boolean(search)}
+                id={item.id}
+                seed={() => clickTest(item)}
               >
                 {/* --- 4. next/image 최적화 적용 --- */}
                 {/* <img
@@ -290,7 +331,7 @@ export default function MasonryGrid({ ssrItemCount = 0 }) {
                 <Image
                   // src={`474x/emptyuser.png`}
                   src={`474x/${convertedUrl}`}
-                  alt={`Pin ${item.id}`}
+                  alt={item.title || `Pin ${item.id}`}
                   fill
                   sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 250px"
                   className="object-cover"
@@ -302,7 +343,7 @@ export default function MasonryGrid({ ssrItemCount = 0 }) {
                   // blurDataURL="data:..."
                 />
                 {item.auth && <ProductProBadge />}
-              </Link>
+              </ProductCardLink>
             </div>
           );
         })}
@@ -315,11 +356,52 @@ export default function MasonryGrid({ ssrItemCount = 0 }) {
         </p>
       )}
 
-      {!hasNextPage && status !== 'pending' && (
+      {search && isError && (
+        <p role="alert" className="py-4 text-center text-sm text-rose-700">
+          상품을 검색하지 못했습니다.{' '}
+          <button
+            type="button"
+            className="underline"
+            onClick={() => {
+              if (allItems.length && hasNextPage) void fetchNextPage();
+              else void refetch();
+            }}
+          >
+            다시 시도
+          </button>
+        </p>
+      )}
+      {!search && !hasNextPage && status !== 'pending' && (
         <p className="text-center py-10 text-gray-400 text-sm">
           No more items to load.
         </p>
       )}
     </>
+  );
+}
+
+function ProductCardLink({
+  search,
+  id,
+  seed,
+  children
+}: {
+  search: boolean;
+  id: number;
+  seed: () => void;
+  children: React.ReactNode;
+}) {
+  const href = `/product/${id}`;
+  const className = 'w-full h-full block relative';
+  // A full navigation from search bypasses the root feed's intercepted route.
+  return search ? (
+    // eslint-disable-next-line @next/next/no-html-link-for-pages
+    <a href={href} className={className}>
+      {children}
+    </a>
+  ) : (
+    <Link href={href} onClick={seed} scroll={false} className={className}>
+      {children}
+    </Link>
   );
 }

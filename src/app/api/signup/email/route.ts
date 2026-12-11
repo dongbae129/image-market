@@ -108,10 +108,7 @@ export async function POST(request: NextRequest) {
       return response;
     }
 
-    if (
-      typeof body.code !== 'string' ||
-      !/^\d{6}$/.test(body.code)
-    )
+    if (typeof body.code !== 'string' || !/^\d{6}$/.test(body.code))
       return failure('인증번호 6자리를 입력해주세요.', 400);
     const browserHash = readSignupBrowserHash(request);
     if (!browserHash) return failure('인증번호를 다시 요청해주세요.', 400);

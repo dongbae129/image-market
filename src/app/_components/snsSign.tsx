@@ -13,17 +13,33 @@ type Props = {
 export default function SnsSign({ snsMessage, separationMessage }: Props) {
   const { google, kakao, naver } = SvgData.SVG;
   const providers = [
-    { label: '카카오', href: KAKAO_AUTH_URL, icon: kakao, viewBox: '0 0 25 25' },
+    {
+      label: '카카오',
+      href: KAKAO_AUTH_URL,
+      icon: kakao,
+      viewBox: '0 0 25 25'
+    },
     { label: '네이버', href: '#', icon: naver, viewBox: '0 0 25 25' },
     { label: 'Google', href: '#', icon: google, viewBox: '0 0 48 48' }
   ];
 
   return (
     <>
-      <Link href="/" className="mx-auto flex w-fit rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-indigo-600">
-        <img src="/localimages/pinz-logo.svg" alt="Pinz 홈" width={84} height={28} />
+      <Link
+        href="/"
+        className="mx-auto flex w-fit rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-indigo-600"
+      >
+        <img
+          src="/localimages/pinz-logo.svg"
+          alt="Pinz 홈"
+          width={84}
+          height={28}
+        />
       </Link>
-      <h1 data-testid="testh" className="mt-7 text-center text-2xl font-bold tracking-tight text-slate-900">
+      <h1
+        data-testid="testh"
+        className="mt-7 text-center text-2xl font-bold tracking-tight text-slate-900"
+      >
         환영합니다
       </h1>
       <div className="mt-6">

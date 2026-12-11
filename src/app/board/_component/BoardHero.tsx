@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { PenTool } from 'lucide-react';
 
 interface BoardHeroProps {
-  totalPostCount: number;
+  totalPostCount?: number;
 }
 
 export default function BoardHero({ totalPostCount }: BoardHeroProps) {
@@ -13,9 +13,11 @@ export default function BoardHero({ totalPostCount }: BoardHeroProps) {
           <span className="px-2.5 py-0.5 text-[11px] font-extrabold bg-indigo-50 text-indigo-600 rounded-md">
             PINZ COMMUNITY
           </span>
-          <span className="text-xs text-slate-400 font-medium">
-            실시간 게시글 {totalPostCount.toLocaleString()}개
-          </span>
+          {totalPostCount !== undefined && (
+            <span className="text-xs text-slate-400 font-medium">
+              게시글 {totalPostCount.toLocaleString()}개
+            </span>
+          )}
         </div>
         <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
           크리에이터 게시판

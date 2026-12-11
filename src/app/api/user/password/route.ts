@@ -110,7 +110,8 @@ export async function POST(request: NextRequest) {
         where: { id: user.id },
         select: sessionAccountSelect
       });
-      if (!isActiveSessionAccount(current, auth.sessionVersion)) throw new Error('ACCOUNT_NOT_ACTIVE');
+      if (!isActiveSessionAccount(current, auth.sessionVersion))
+        throw new Error('ACCOUNT_NOT_ACTIVE');
 
       const changed = await transaction.localUser.updateMany({
         where: { userId: user.id, password: localUser.password },

@@ -1,8 +1,20 @@
 import axios from 'axios';
 import { checkAuth } from '@libs/server/auth';
-import { isActiveSessionAccount, sessionAccountSelect } from '@libs/server/userAccount';
+import {
+  isActiveSessionAccount,
+  sessionAccountSelect
+} from '@libs/server/userAccount';
 import client from '@libs/server/client';
 import { NextRequest, NextResponse } from 'next/server';
+
+type PaymentDetails = {
+  amount: number;
+  merchant_uid: string;
+  buyer_email: string;
+  buyer_name: string;
+  name: string;
+  pg_provider: string;
+};
 
 export const POST = async (req: NextRequest) => {
   const auth = await checkAuth();
@@ -56,16 +68,17 @@ export const POST = async (req: NextRequest) => {
     });
     const { access_token } = getToken.data.response;
 
-    const getPaymentData = await axios
-      .get(`https://api.iamport.kr/payments/${imp_uid}`, {
+    const getPaymentData = await axios.get<{ response: PaymentDetails }>(
+      `https://api.iamport.kr/payments/${imp_uid}`,
+      {
         headers: {
           Authorization: access_token
         }
-      })
-      .catch((e) => console.error(e, 'EEError'));
+      }
+    );
 
     //   iamport에서 데이터 받아오기
-    const paymentData = (getPaymentData as any).data.response;
+    const paymentData = getPaymentData.data.response;
 
     // db에서 데이터 받아와서 교차검증(가격)
 
@@ -102,7 +115,13 @@ export const POST = async (req: NextRequest) => {
 
     await client.$transaction(async (tx) => {
       const credited = await tx.user.updateMany({
-        where: { id, delete: false, deletionStatus: 'ACTIVE', deletedAt: null, sessionVersion: auth.sessionVersion },
+        where: {
+          id,
+          delete: false,
+          deletionStatus: 'ACTIVE',
+          deletedAt: null,
+          sessionVersion: auth.sessionVersion
+        },
         data: {
           coin: { increment: payProduct.basicCoin + payProduct.bonusCoin },
           bonusCoupon: { increment: payProduct.bonusCoupon }

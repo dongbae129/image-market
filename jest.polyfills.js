@@ -30,23 +30,31 @@
 //   Response: { value: Response }
 // });
 const { TextDecoder, TextEncoder } = require('node:util');
-const { ReadableStream } = require('node:stream/web');
+const {
+  ReadableStream,
+  TransformStream,
+  WritableStream
+} = require('node:stream/web');
+const { BroadcastChannel } = require('node:worker_threads');
 
 Object.defineProperties(globalThis, {
   TextDecoder: { value: TextDecoder },
   TextEncoder: { value: TextEncoder },
-  ReadableStream: { value: ReadableStream }
+  ReadableStream: { value: ReadableStream },
+  TransformStream: { value: TransformStream },
+  WritableStream: { value: WritableStream },
+  BroadcastChannel: { value: BroadcastChannel }
 });
 
 const { Blob, File } = require('node:buffer');
 const { fetch, Headers, FormData, Request, Response } = require('undici');
 
 Object.defineProperties(globalThis, {
-  fetch: { value: fetch, writable: true },
+  fetch: { value: fetch, writable: true, configurable: true },
   Blob: { value: Blob },
   File: { value: File },
   Headers: { value: Headers },
   FormData: { value: FormData },
-  Request: { value: Request },
-  Response: { value: Response }
+  Request: { value: Request, writable: true, configurable: true },
+  Response: { value: Response, writable: true, configurable: true }
 });

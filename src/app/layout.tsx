@@ -21,6 +21,7 @@ export default function RootLayout({ children, modal }: Props) {
     <html lang="en" suppressHydrationWarning>
       <head>
         {/* <Script src="/early_masonry.js" strategy="beforeInteractive" /> */}
+        {/* eslint-disable-next-line @next/next/no-sync-scripts -- layout sizing runs before the cards paint */}
         <script src="/early_masonry.js" />
         {/* <Script src="/pre-hydration.js" strategy="beforeInteractive" /> */}
         {/* <script dangerouslySetInnerHTML={{ __html: preScript }} /> */}

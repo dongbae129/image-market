@@ -18,7 +18,10 @@ export const AuthField = forwardRef<
 >(function AuthField({ label, ...props }, ref) {
   return (
     <div>
-      <label htmlFor={props.id} className="block text-sm font-semibold text-slate-800">
+      <label
+        htmlFor={props.id}
+        className="block text-sm font-semibold text-slate-800"
+      >
         {labelOb[label] ?? label}
       </label>
       <input
@@ -30,7 +33,13 @@ export const AuthField = forwardRef<
   );
 });
 
-export function AuthSubmit({ loading, children }: { loading: boolean; children: ReactNode }) {
+export function AuthSubmit({
+  loading,
+  children
+}: {
+  loading: boolean;
+  children: ReactNode;
+}) {
   return (
     <button
       type="submit"

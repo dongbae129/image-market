@@ -30,9 +30,7 @@ export async function POST(request: NextRequest) {
   });
 
   const results = await Promise.all(
-    jobs.map((job) =>
-      dispatchStorageCleanupJob(job.id, { retryQueued: true })
-    )
+    jobs.map((job) => dispatchStorageCleanupJob(job.id, { retryQueued: true }))
   );
   const dispatched = results.filter(Boolean).length;
   return NextResponse.json({

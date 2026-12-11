@@ -4,6 +4,7 @@
  */
 
 import type { Config } from 'jest';
+import nextJest from 'next/jest.js';
 
 const config: Config = {
   // All imported modules in your tests should be mocked automatically
@@ -126,10 +127,13 @@ const config: Config = {
   moduleDirectories: ['node_modules'],
   modulePaths: ['<rootDir>'],
   moduleNameMapper: {
-    '^@components/(.*)': '<rootDir>/components/$1',
-    '^@libs/(.*)': '<rootDir>/libs/$1',
-    '^@reducers/(.*)': '<rootDir>/reducers/$1',
-    '^@pages/(.*)': '<rootDir>/pages/$1'
+    '^@components/(.*)': '<rootDir>/src/app/_components/$1',
+    '^@libs/(.*)': '<rootDir>/src/libs/$1',
+    '^@reducers/(.*)': '<rootDir>/src/reducers/$1',
+    '^@pages/(.*)': '<rootDir>/src/pages/$1',
+    '^@app/(.*)': '<rootDir>/src/app/$1',
+    '^@mocks/(.*)': '<rootDir>/src/mocks/$1',
+    '^@/(.*)': '<rootDir>/src/$1'
   },
   // transform: {
   //   '^.+\\.(t|j)s$': 'ts-jest'
@@ -158,7 +162,7 @@ const config: Config = {
   testEnvironment: 'jsdom',
   // Options that will be passed to the testEnvironment
   testEnvironmentOptions: {
-    customExportConditions: [''],
+    customExportConditions: ['node', 'node-addons'],
     url: 'http://localhost:3000'
   }
 
@@ -207,4 +211,16 @@ const config: Config = {
   // watchman: true,
 };
 
-export default config;
+const createConfig = nextJest({ dir: './' })(config);
+
+export default async () => {
+  const resolved = await createConfig();
+  return {
+    ...resolved,
+    transformIgnorePatterns: resolved.transformIgnorePatterns?.map((pattern) =>
+      pattern === '/node_modules/'
+        ? '/node_modules/(?!(rettime|until-async|@open-draft/deferred-promise)/)'
+        : pattern
+    )
+  };
+};

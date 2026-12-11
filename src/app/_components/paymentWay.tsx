@@ -7,8 +7,17 @@ import { newAxios } from '@libs/client/fetcher';
 import { useRouter } from 'next/navigation';
 
 declare const window: {
-  IMP: any
-} & Window
+  IMP?: {
+    init: (merchant: string) => void;
+    request_pay: (
+      data: { amount: number; [key: string]: number | string },
+      callback: (response: {
+        success: boolean;
+        imp_uid: string;
+      }) => Promise<void>
+    ) => void;
+  };
+} & Window;
 interface PaymentWayProps {
   payproduct:
     | {
@@ -25,7 +34,7 @@ interface PaymentWayProps {
 //   }
 // }
 const PaymentWay = ({ payproduct }: PaymentWayProps) => {
-  const { bonus, pay, coin, coupon } = payproduct;
+  const { pay } = payproduct;
   const { kakao } = SvgData.SVG;
   const router = useRouter();
   let routerState = false;
@@ -65,9 +74,9 @@ const PaymentWay = ({ payproduct }: PaymentWayProps) => {
     /* 4. 결제 창 호출하기 */
     IMP?.request_pay(data, callback);
   }
-  
-  async function callback(response: any) {
-    const { success, merchant_uid, error_msg } = response;
+
+  async function callback(response: { success: boolean; imp_uid: string }) {
+    const { success } = response;
 
     if (success) {
       try {
@@ -78,7 +87,7 @@ const PaymentWay = ({ payproduct }: PaymentWayProps) => {
         if (routerState) {
           router.push('/');
         }
-      } catch (error) {
+      } catch {
         alert('결제 실패, 담당자에게 문의 해주세요');
       }
     }

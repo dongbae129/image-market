@@ -1,11 +1,15 @@
-import styles from './loader.module.scss';
 import stylea from './_component/skeleton.module.scss';
+import type { CSSProperties } from 'react';
+
+const avatarStyle: CSSProperties & { '--data-w': string } = {
+  '--data-w': '16px'
+};
 export default function Loading() {
   return (
     <div className="flex">
       <div
         className={`${stylea.skeleton} mr-2 rounded-[50%]`}
-        style={{ '--data-w': '16px' }}
+        style={avatarStyle}
       />
       <div className={stylea.skeleton} />
     </div>

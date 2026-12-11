@@ -9,7 +9,7 @@ import { setAuthCookies } from '@app/api/_lib/authCookies';
 import { createDeletionLoginChallenge } from '@libs/server/userDeletion';
 import { setDeletionDecisionCookie } from '@app/api/_lib/deletionDecisionCookie';
 
-export const GET = async (_req: NextRequest) => {
+export const GET = async () => {
   return NextResponse.json(
     {
       message: 'TEST get'
@@ -22,7 +22,12 @@ export const GET = async (_req: NextRequest) => {
 export const POST = async (req: NextRequest) => {
   const body = await req.json();
   const { userId, password } = body;
-  if (typeof userId !== 'string' || !userId || typeof password !== 'string' || !password) {
+  if (
+    typeof userId !== 'string' ||
+    !userId ||
+    typeof password !== 'string' ||
+    !password
+  ) {
     return NextResponse.json({
       ok: false,
       error: 'id and password is required!'
@@ -80,10 +85,11 @@ export const POST = async (req: NextRequest) => {
   } else {
     const comparepassw = await bcrypt.compare(password, user.password);
     if (comparepassw) {
-      const { accessToken: acT, refreshToken: reT } = await generateAndSaveTokens(
-        user.userId.toString(),
-        User.sessionVersion
-      );
+      const { accessToken: acT, refreshToken: reT } =
+        await generateAndSaveTokens(
+          user.userId.toString(),
+          User.sessionVersion
+        );
       await setAuthCookies(acT, reT);
       // const accessToken = createAccessToken(user.userId, 1);
       // const refreshToken = createRefreshToken(user.userId, 1);

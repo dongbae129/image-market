@@ -9,7 +9,12 @@ import { setDeletionDecisionCookie } from '@app/api/_lib/deletionDecisionCookie'
 export const POST = async (req: NextRequest) => {
   const body = await req.json();
   const { userId, password } = body;
-  if (typeof userId !== 'string' || !userId || typeof password !== 'string' || !password) {
+  if (
+    typeof userId !== 'string' ||
+    !userId ||
+    typeof password !== 'string' ||
+    !password
+  ) {
     return NextResponse.json(
       {
         error: 'id and password is required!'

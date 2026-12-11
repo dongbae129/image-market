@@ -1,6 +1,8 @@
 'use client';
 
 import { useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { boardHref, parseBoardCategory, parseSearch } from '@libs/search';
 import {
   ChevronDown,
   Search,
@@ -11,14 +13,68 @@ import {
 type SearchType = 'feen' | 'board';
 
 export default function SearchBox() {
-  const [searchType, setSearchType] = useState<SearchType>('feen');
-  const [query, setQuery] = useState('');
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const board = pathname === '/board' || pathname.startsWith('/board/');
+  const search =
+    pathname === '/board' || pathname === '/product'
+      ? (params?.get('search') ?? '')
+      : '';
+  const category =
+    pathname === '/board' ? parseBoardCategory(params?.get('category')) : null;
+  return (
+    <SearchForm
+      key={JSON.stringify([pathname, search, category])}
+      board={board}
+      search={search}
+      category={category}
+    />
+  );
+}
+
+function SearchForm({
+  board,
+  search,
+  category
+}: {
+  board: boolean;
+  search: string;
+  category: ReturnType<typeof parseBoardCategory>;
+}) {
+  const router = useRouter();
+  const [searchType, setSearchType] = useState<SearchType>(
+    board ? 'board' : 'feen'
+  );
+  const [query, setQuery] = useState(search);
   const [isOpen, setIsOpen] = useState(false);
+  const [error, setError] = useState('');
 
   const selectedLabel = searchType === 'feen' ? 'Feen' : '게시판';
 
   return (
-    <div className="relative w-full max-w-2xl">
+    <form
+      className="relative w-full max-w-2xl"
+      role="search"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const search = parseSearch(query);
+        if (search === null) {
+          setError('검색어를 100자·10단어 이내로 입력해 주세요.');
+          return;
+        }
+        if (!search && searchType === 'feen') {
+          setError('검색어를 입력해 주세요.');
+          return;
+        }
+        setError('');
+        setIsOpen(false);
+        router.push(
+          searchType === 'board'
+            ? boardHref({ search, category, page: 1 })
+            : `/product?${new URLSearchParams({ search })}`
+        );
+      }}
+    >
       {/* Search Bar */}
       <div
         className="
@@ -37,6 +93,8 @@ export default function SearchBox() {
         <button
           type="button"
           onClick={() => setIsOpen((prev) => !prev)}
+          aria-label={`검색 대상: ${selectedLabel}`}
+          aria-expanded={isOpen}
           className="
             flex h-9 w-[108px] shrink-0
             items-center
@@ -67,8 +125,12 @@ export default function SearchBox() {
         {/* Search Input */}
         <input
           type="text"
+          aria-label="검색어"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setError('');
+          }}
           placeholder="검색어를 입력하세요."
           className="
             min-w-0
@@ -84,7 +146,8 @@ export default function SearchBox() {
 
         {/* Search Button */}
         <button
-          type="button"
+          type="submit"
+          aria-label="검색"
           className="
             flex h-9 w-9 shrink-0
             items-center justify-center
@@ -97,6 +160,14 @@ export default function SearchBox() {
           <Search size={20} strokeWidth={2} />
         </button>
       </div>
+      {error && (
+        <p
+          role="alert"
+          className="absolute left-2 top-full z-50 rounded bg-white px-2 py-1 text-xs text-rose-700 shadow"
+        >
+          {error}
+        </p>
+      )}
 
       {/* Dropdown */}
       {isOpen && (
@@ -167,6 +238,6 @@ export default function SearchBox() {
           </button>
         </div>
       )}
-    </div>
+    </form>
   );
 }

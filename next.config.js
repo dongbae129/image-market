@@ -1,3 +1,27 @@
+const path = require('node:path');
+const { PHASE_PRODUCTION_BUILD } = require('next/constants');
+
+function productionSourceFiles() {
+  const ts = require('typescript');
+  const root = __dirname;
+  const { config } = ts.readConfigFile(
+    path.join(root, 'tsconfig.build.json'),
+    ts.sys.readFile
+  );
+  const { fileNames, options } = ts.parseJsonConfigFileContent(
+    config,
+    ts.sys,
+    root
+  );
+  return ts
+    .createProgram(fileNames, options)
+    .getSourceFiles()
+    .map(({ fileName }) =>
+      path.relative(root, fileName).split(path.sep).join('/')
+    )
+    .filter((file) => file.startsWith('src/') && /\.[cm]?[jt]sx?$/.test(file));
+}
+
 /** @type {import('next').NextConfig} */
 
 // const path = require('path');
@@ -12,10 +36,9 @@ const nextConfig = {
   //     }
   //   ];
   // },
-  // typescript: {
-  //   // 타입 오류가 있어도 빌드 진행
-  //   ignoreBuildErrors: true
-  // },
+  typescript: {
+    tsconfigPath: 'tsconfig.build.json'
+  },
   // eslint: {
   //   // ESLint 오류 무시
   //   ignoreDuringBuilds: true
@@ -57,5 +80,11 @@ const withBundleAnalyzer = require('@next/bundle-analyzer')({
   enabled: process.env.ANALYZE === 'true'
 });
 
-module.exports = nextConfig;
+module.exports = (phase) => {
+  if (phase !== PHASE_PRODUCTION_BUILD) return nextConfig;
+  return {
+    ...nextConfig,
+    eslint: { dirs: productionSourceFiles() }
+  };
+};
 // module.exports = withBundleAnalyzer(nextConfig);

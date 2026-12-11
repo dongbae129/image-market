@@ -1,5 +1,3 @@
-import { useRef, useState } from 'react';
-
 interface SvgInfo {
   // fill?: string;
   // d: string;

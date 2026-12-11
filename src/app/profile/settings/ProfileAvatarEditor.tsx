@@ -36,7 +36,9 @@ export default function ProfileAvatarEditor({
 
   const openFilePicker = () => fileInput.current?.click();
   const displayedImage =
-    draft === 'default' ? defaultAvatar : (draft && preview) || image || defaultAvatar;
+    draft === 'default'
+      ? defaultAvatar
+      : (draft && preview) || image || defaultAvatar;
 
   return (
     <div className="mt-6 rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 sm:px-5 sm:py-4">
@@ -91,7 +93,9 @@ export default function ProfileAvatarEditor({
             </button>
             <button
               type="button"
-              disabled={busy || draft === 'default' || (source === 'DEFAULT' && !draft)}
+              disabled={
+                busy || draft === 'default' || (source === 'DEFAULT' && !draft)
+              }
               onClick={() => {
                 setNotice('');
                 onChange(source === 'DEFAULT' ? null : 'default');

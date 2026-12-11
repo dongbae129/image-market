@@ -1,15 +1,12 @@
-import BoardHero from './_component/BoardHero';
-import BoardCategoryNav from './_component/BoardCategoryNav';
-import BoardPostList from './_component/BoardPostList';
-import BoardSidebar from './_component/BoardSidebar';
+import BoardBrowse from './_component/BoardBrowse';
 import { Post, BestPost } from './_component/boardTypes';
 import {
   dehydrate,
   HydrationBoundary,
   QueryClient
 } from '@tanstack/react-query';
-import { getBoardsServer } from '@app/board/_lib/getBoardsServer';
-import { Suspense } from 'react';
+import { boardListKey, getBoardsServer } from '@app/board/_lib/getBoardsServer';
+import { readBoardFilters } from '@libs/search';
 
 // [SSR 데이터 페칭 비즈니스 로직 함수]
 async function getBoardData() {
@@ -115,43 +112,45 @@ async function getBoardData() {
     'UI트렌드'
   ];
 
-  return { posts, bestPosts, keywords, totalPostCount: 1420 };
+  return { posts, bestPosts, keywords };
 }
 
 // Next.js App Router - Server Component (SSR)
 export default async function BoardPage({
   searchParams
 }: {
-  searchParams: { page?: string | string[] };
+  searchParams: {
+    page?: string | string[];
+    search?: string | string[];
+    category?: string | string[];
+  };
 }) {
   // 서버에서 데이터 즉시 페칭 (SSR)
-  const params = await searchParams;
-  console.log(params, 'params');
-  const pageParam = Number(params.page);
-  const page = Number.isSafeInteger(pageParam) && pageParam > 0 ? pageParam : 1;
-  const { bestPosts, keywords, totalPostCount } = await getBoardData();
+  const initial = readBoardFilters(searchParams);
+  const { filters, invalid } = initial;
+  const { bestPosts, keywords } = await getBoardData();
   const queryClient = new QueryClient();
 
-  await queryClient.prefetchQuery({
-    queryKey: ['boards', { page }],
-    queryFn: () => getBoardsServer(page)
-  });
+  if (!invalid)
+    await queryClient.prefetchQuery({
+      queryKey: boardListKey(filters),
+      queryFn: ({ signal }) =>
+        getBoardsServer(filters.page, undefined, filters, signal)
+    });
   const dehydratedState = dehydrate(queryClient);
+  const list = queryClient.getQueryData<
+    Awaited<ReturnType<typeof getBoardsServer>>
+  >(boardListKey(filters));
   return (
     <div className="min-h-screen bg-[#f8f9fa] text-slate-800 pb-20">
       <main className="max-w-[1440px] mx-auto px-6 py-8 space-y-6">
-        <BoardHero totalPostCount={totalPostCount} />
-        <BoardCategoryNav />
         <HydrationBoundary state={dehydratedState}>
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 w-full">
-            <div className="lg:col-span-8 w-full">
-              <BoardPostList />
-            </div>
-
-            <div className="lg:col-span-4 w-full">
-              <BoardSidebar bestPosts={bestPosts} keywords={keywords} />
-            </div>
-          </div>
+          <BoardBrowse
+            initial={initial}
+            bestPosts={bestPosts}
+            keywords={keywords}
+            totalPostCount={list?.meta.totalItems}
+          />
         </HydrationBoundary>
       </main>
     </div>

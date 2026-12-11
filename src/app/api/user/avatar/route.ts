@@ -38,10 +38,15 @@ export async function POST(request: NextRequest) {
   let contentType: SupportedImageType;
   try {
     const body = (await request.json()) as { contentType?: string };
-    if (typeof body.contentType !== 'string' ||
-        !Object.prototype.hasOwnProperty.call(IMAGE_TYPES, body.contentType))
+    if (
+      typeof body.contentType !== 'string' ||
+      !Object.prototype.hasOwnProperty.call(IMAGE_TYPES, body.contentType)
+    )
       return NextResponse.json(
-        { ok: false, message: 'JPEG, PNG, WebP, AVIF 이미지만 올릴 수 있습니다.' },
+        {
+          ok: false,
+          message: 'JPEG, PNG, WebP, AVIF 이미지만 올릴 수 있습니다.'
+        },
         { status: 400 }
       );
     contentType = body.contentType as SupportedImageType;

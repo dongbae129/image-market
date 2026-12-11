@@ -6,6 +6,11 @@ import { dbNow } from '@libs/server/utils';
 import { SQSClient, SendMessageCommand } from '@aws-sdk/client-sqs';
 import { getPostsQuerySchema } from '@app/board/types/board';
 import {
+  boardCategories,
+  parseBoardCategory,
+  parseBoardPage
+} from '@libs/search';
+import {
   createStorageCleanupJob,
   dispatchStorageCleanupJob
 } from '@libs/server/storageCleanup';
@@ -15,6 +20,19 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const rawUserId = searchParams.get('userId');
+    const rawCategory = searchParams.get('category');
+    const category = parseBoardCategory(rawCategory);
+    const requestedPage = parseBoardPage(searchParams.get('page'));
+    if (
+      (rawCategory !== null && category === null) ||
+      searchParams.getAll('category').length > 1 ||
+      requestedPage === null ||
+      searchParams.getAll('page').length > 1
+    )
+      return NextResponse.json(
+        { error: 'Invalid query parameters' },
+        { status: 400 }
+      );
     const userId = rawUserId === null ? null : Number(rawUserId);
     if (
       userId !== null &&
@@ -22,7 +40,7 @@ export async function GET(request: NextRequest) {
     )
       return NextResponse.json({ error: 'Invalid userId' }, { status: 400 });
     const parseResult = getPostsQuerySchema.safeParse({
-      page: searchParams.get('page') ?? undefined,
+      page: requestedPage,
       limit: pageLlimit
     });
 
@@ -41,6 +59,7 @@ export async function GET(request: NextRequest) {
     const where = {
       deletionStatus: 'ACTIVE',
       moderationHiddenAt: null,
+      ...(category && { category: boardCategories[category].value }),
       ...(userId !== null && { userId })
     };
 

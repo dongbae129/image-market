@@ -1,5 +1,4 @@
 import { User } from '@prisma/client';
-import { cookies } from 'next/headers';
 
 type Props = {
   ok: boolean;

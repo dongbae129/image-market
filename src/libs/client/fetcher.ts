@@ -1,4 +1,4 @@
-import axios, { AxiosError, AxiosRequestHeaders } from 'axios';
+import axios, { AxiosError, type AxiosRequestConfig } from 'axios';
 // import dynamic from 'next/dynamic';
 // import { useRouter } from 'next/router';
 // import { useSelector } from 'react-redux';
@@ -39,7 +39,7 @@ interface AxiosErrorWithData {
   ok: boolean;
   auth?: {
     checkError: boolean;
-    [key: string]: any;
+    [key: string]: unknown;
   };
 }
 
@@ -52,13 +52,15 @@ newAxios.interceptors.response.use(
 
     const originalRequest = config;
     // console.log(response, 'err response');
-    if (response?.status === 401) {
+    if (originalRequest && response?.status === 401) {
       if (response?.data?.auth?.checkError) {
         try {
           const { data } = await axios.get('/api/user/restore');
           store.dispatch(setAccessToken(data.accessToken));
-          (originalRequest.headers as AxiosRequestHeaders).authorization =
-            `Bearear ${store.getState().user.accessToken}`;
+          originalRequest.headers.set(
+            'Authorization',
+            `Bearer ${store.getState().user.accessToken}`
+          );
           store.dispatch(setRestoreState(true));
           return axios(originalRequest);
           /**여기서 refresh를 이용한 acc 재요청? */
@@ -78,14 +80,17 @@ newAxios.interceptors.response.use(
   }
 );
 /**data fetch using privateApi with url or headers */
-export const getFetch = async (url: string, headers?: any): Promise<any> => {
-  const res = await privateApi.get(url);
+export const getFetch = async <T>(
+  url: string,
+  headers?: AxiosRequestConfig['headers']
+): Promise<T> => {
+  const res = await privateApi.get<T>(url, { headers });
   return res.data;
 };
 // .then((res) => res.data)
 // .catch((err) => err);
 
 export const postFetch =
-  <T>(url: string, data: T, headers?: any) =>
+  <T>(url: string, data: T, headers?: AxiosRequestConfig) =>
   () =>
     axios.post(url, data, headers).then((res) => res.data);

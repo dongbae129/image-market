@@ -67,7 +67,10 @@ export async function dispatchStorageCleanupJob(
     where: { id: jobId }
   });
   if (!job) return false;
-  if (job.status === 'COMPLETED' || (job.status === 'QUEUED' && !options.retryQueued))
+  if (
+    job.status === 'COMPLETED' ||
+    (job.status === 'QUEUED' && !options.retryQueued)
+  )
     return true;
   if (
     !['PENDING', 'FAILED'].includes(job.status) &&

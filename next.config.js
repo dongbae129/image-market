@@ -36,9 +36,6 @@ const nextConfig = {
   //     }
   //   ];
   // },
-  typescript: {
-    tsconfigPath: 'tsconfig.build.json'
-  },
   // eslint: {
   //   // ESLint 오류 무시
   //   ignoreDuringBuilds: true
@@ -84,6 +81,7 @@ module.exports = (phase) => {
   if (phase !== PHASE_PRODUCTION_BUILD) return nextConfig;
   return {
     ...nextConfig,
+    typescript: { tsconfigPath: 'tsconfig.build.json' },
     eslint: { dirs: productionSourceFiles() }
   };
 };

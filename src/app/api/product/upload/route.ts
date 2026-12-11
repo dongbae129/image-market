@@ -1,14 +1,8 @@
 // import { R2Client } from '@app/r2client';
-import {
-  GetObjectCommand,
-  ListObjectsCommand,
-  PutObjectCommand,
-  S3Client
-} from '@aws-sdk/client-s3';
+import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { NextRequest, NextResponse } from 'next/server';
 import client from '@libs/server/client';
-import { dbNow, validateFormData } from '@libs/server/utils';
-import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { dbNow } from '@libs/server/utils';
 import { checkActiveSession } from '@libs/server/userAccount';
 import { nanoid } from 'nanoid';
 
@@ -26,12 +20,12 @@ const S3 = new S3Client({
   forcePathStyle: true
 });
 
-const uploadImg = async (file: Buffer, fileName: string) => {
+const uploadImg = async (file: File, fileName: string) => {
   const command = new PutObjectCommand({
     Bucket: bucketName,
     Key: fileName,
-    Body: file,
-    ContentType: file.type
+    Body: Buffer.from(await file.arrayBuffer()),
+    ContentType: file.type || undefined
   });
   try {
     const imgUrl = await S3.send(command);
@@ -59,31 +53,47 @@ export const POST = async (request: NextRequest) => {
   const userId = Number(auth.userId);
   try {
     const form = await request.formData();
-    const file = form.get('file') as File;
-
-    const requiredFields = ['title', 'description', 'productAuth', 'ratio'];
-    const missingFields = validateFormData(form, requiredFields);
-
-    if (missingFields.length > 0)
+    const file = form.get('file');
+    const title = form.get('title');
+    const description = form.get('description');
+    const productAuth = form.get('productAuth');
+    const ratio = form.get('ratio');
+    const hashtag = form.get('hashtag');
+    if (
+      typeof title !== 'string' ||
+      !title ||
+      typeof description !== 'string' ||
+      !description ||
+      typeof productAuth !== 'string' ||
+      !productAuth ||
+      typeof ratio !== 'string' ||
+      !ratio ||
+      (hashtag !== null && typeof hashtag !== 'string')
+    )
       return NextResponse.json({
         ok: false,
         message: 'need to product information'
       });
-    if (!file) return NextResponse.json({ error: 'File is required.' });
+    if (!file || typeof file === 'string')
+      return NextResponse.json({ error: 'File is required.' });
     const nano = nanoid();
-    const buffer = Buffer.from(await file.arrayBuffer());
     const nanoImageKey = nano + file.name;
-    const imgKey = await uploadImg(buffer, nanoImageKey);
+    const imgKey = await uploadImg(file, nanoImageKey);
+    if (imgKey === 'upload fail')
+      return NextResponse.json(
+        { error: 'Failed to upload file.' },
+        { status: 502 }
+      );
 
     const now = dbNow();
     const product = await client.product.create({
       data: {
         image: nanoImageKey,
-        title: form.get('title') as string,
-        description: form.get('description') as string,
+        title,
+        description,
         userId,
-        auth: !!form.get('productAuth'),
-        ratio: form.get('ratio') as string,
+        auth: Boolean(productAuth),
+        ratio,
         createdAt: now,
         updatedAt: now
       }
@@ -96,7 +106,7 @@ export const POST = async (request: NextRequest) => {
     });
     await client.hashTag.create({
       data: {
-        hashtag: form.get('hashtag'),
+        hashtag: hashtag ?? '',
         productId: product.id
       }
     });
@@ -107,8 +117,11 @@ export const POST = async (request: NextRequest) => {
         id: product.id
       }
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error(error, 'error');
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json(
+      { error: 'Failed to upload product.' },
+      { status: 500 }
+    );
   }
 };

@@ -144,7 +144,10 @@ export const POST = async (req: NextRequest) => {
       });
       return setDeletionDecisionCookie(
         response,
-        createDeletionLoginChallenge(existingSocial.user.id, existingSocial.user.deletionRequestedAt)
+        createDeletionLoginChallenge(
+          existingSocial.user.id,
+          existingSocial.user.deletionRequestedAt
+        )
       );
     }
     if (
@@ -173,7 +176,8 @@ export const POST = async (req: NextRequest) => {
       );
     }
 
-    const kakaoImage = userInfo.kakao_account.profile?.thumbnail_image_url ||
+    const kakaoImage =
+      userInfo.kakao_account.profile?.thumbnail_image_url ||
       '/localimages/default-avatar.svg';
 
     if (existingSocial) {
@@ -211,19 +215,31 @@ export const POST = async (req: NextRequest) => {
     const localAccount = await client.user.findUnique({
       where: { email },
       select: {
-        id: true, delete: true, deletedAt: true, deletionStatus: true,
+        id: true,
+        delete: true,
+        deletedAt: true,
+        deletionStatus: true,
         localUser: { select: { id: true } },
         socialUser: { select: { id: true } }
       }
     });
     if (localAccount) {
-      if (!isActiveAccount(localAccount) || !localAccount.localUser || localAccount.socialUser)
+      if (
+        !isActiveAccount(localAccount) ||
+        !localAccount.localUser ||
+        localAccount.socialUser
+      )
         return NextResponse.json(
           { ok: false, message: '카카오를 연결할 수 없는 계정입니다.' },
           { status: 403 }
         );
       const linkProof = sign(
-        { purpose: 'kakao-profile-link', userId: localAccount.id, socialId: String(userInfo.id), kakaoImage },
+        {
+          purpose: 'kakao-profile-link',
+          userId: localAccount.id,
+          socialId: String(userInfo.id),
+          kakaoImage
+        },
         process.env.ACCESS_TOKEN_SECRET,
         { expiresIn: '5m' }
       );
@@ -239,11 +255,17 @@ export const POST = async (req: NextRequest) => {
         socialUser: { create: { socialId: String(userInfo.id), type: 'kakao' } }
       }
     });
-    const { accessToken, refreshToken } = await generateAndSaveTokens(String(user.id), user.sessionVersion);
+    const { accessToken, refreshToken } = await generateAndSaveTokens(
+      String(user.id),
+      user.sessionVersion
+    );
     await setAuthCookies(accessToken, refreshToken);
     return NextResponse.json({ ok: true, userInfo: user, accessToken });
   } catch (error) {
-    console.error('Kakao login failed:', axios.isAxiosError(error) ? error.code : undefined);
+    console.error(
+      'Kakao login failed:',
+      axios.isAxiosError(error) ? error.code : undefined
+    );
     return NextResponse.json(
       {
         ok: false,

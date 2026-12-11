@@ -19,7 +19,15 @@ export const users = [
   }
 ];
 
-const comments = [];
+const comments: Array<{
+  id: number;
+  likesCount: number;
+  userId: string;
+  userImage: string | null;
+  productId: number;
+  content: string;
+  createdAt: Date;
+}> = [];
 
 for (let i = 1; i <= 10; i++) {
   comments.push({

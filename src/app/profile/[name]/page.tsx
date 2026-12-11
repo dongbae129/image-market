@@ -1,22 +1,11 @@
 import { Product } from '@prisma/client';
-import type { NextPage } from 'next';
-import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
-import Masonry, { ResponsiveMasonry } from 'react-responsive-masonry';
-import NextImage from 'next/image';
-import { useInView } from 'react-intersection-observer';
 import {
   dehydrate,
   HydrationBoundary,
-  QueryClient,
-  useInfiniteQuery
+  QueryClient
 } from '@tanstack/react-query';
-import { newAxios } from '@libs/client/fetcher';
 import { notFound } from 'next/navigation';
 import { getUserProducts } from '@app/profile/_lib/getUserProducts';
-import { getUserServer } from '@app/_libs/getUserServer';
-import Main from '@components/Main';
-import { getProducts } from '@app/_libs/getProducts';
 import ProfilePage from '@app/profile/_component/ProfilePage';
 import { getUserInfo } from '@app/profile/_lib/getUserInfo';
 import { cookies } from 'next/headers';

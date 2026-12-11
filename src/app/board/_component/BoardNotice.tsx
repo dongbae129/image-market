@@ -1,4 +1,3 @@
-import { Post } from '@app/board/_component/boardTypes';
 import { Eye, MessageSquare } from 'lucide-react';
 import Link from 'next/link';
 

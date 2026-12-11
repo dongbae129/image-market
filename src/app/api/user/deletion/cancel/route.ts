@@ -24,19 +24,24 @@ export async function POST(request: NextRequest) {
   try {
     decision = readDeletionLoginChallenge(decisionToken);
   } catch {
-    return clearDeletionDecisionCookie(NextResponse.json(
-      {
-        ok: false,
-        message: '탈퇴 취소 인증이 만료되었습니다. 다시 로그인해주세요.'
-      },
-      { status: 401 }
-    ));
+    return clearDeletionDecisionCookie(
+      NextResponse.json(
+        {
+          ok: false,
+          message: '탈퇴 취소 인증이 만료되었습니다. 다시 로그인해주세요.'
+        },
+        { status: 401 }
+      )
+    );
   }
 
   const body = await request.json().catch(() => null);
   if (body?.deletionRequestedAt !== decision.deletionRequestedAt.toISOString())
     return NextResponse.json(
-      { ok: false, message: '현재 탈퇴 신청과 다른 화면입니다. 다시 로그인해주세요.' },
+      {
+        ok: false,
+        message: '현재 탈퇴 신청과 다른 화면입니다. 다시 로그인해주세요.'
+      },
       { status: 409 }
     );
 
@@ -61,13 +66,19 @@ export async function POST(request: NextRequest) {
       user.delete ||
       user.deletedAt ||
       user.deletionStatus !== 'PENDING' ||
-      user.deletionRequestedAt?.getTime() !== decision.deletionRequestedAt.getTime() ||
+      user.deletionRequestedAt?.getTime() !==
+        decision.deletionRequestedAt.getTime() ||
       !user.deletionScheduledAt
     ) {
-      return clearDeletionDecisionCookie(NextResponse.json(
-        { ok: false, message: '현재 탈퇴 신청을 확인할 수 없습니다. 다시 로그인해주세요.' },
-        { status: 409 }
-      ));
+      return clearDeletionDecisionCookie(
+        NextResponse.json(
+          {
+            ok: false,
+            message: '현재 탈퇴 신청을 확인할 수 없습니다. 다시 로그인해주세요.'
+          },
+          { status: 409 }
+        )
+      );
     }
     await client.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${user.id} FOR UPDATE`;
@@ -99,21 +110,28 @@ export async function POST(request: NextRequest) {
         }
       });
     });
-    const tokens = await generateAndSaveTokens(String(user.id), user.sessionVersion);
+    const tokens = await generateAndSaveTokens(
+      String(user.id),
+      user.sessionVersion
+    );
     await setAuthCookies(tokens.accessToken, tokens.refreshToken);
-    return clearDeletionDecisionCookie(NextResponse.json({
-      ok: true,
-      message: '탈퇴 신청을 취소했습니다.'
-    }));
+    return clearDeletionDecisionCookie(
+      NextResponse.json({
+        ok: true,
+        message: '탈퇴 신청을 취소했습니다.'
+      })
+    );
   } catch (error) {
     if (error instanceof Error && error.message === 'ACCOUNT_STATE_CHANGED')
-      return clearDeletionDecisionCookie(NextResponse.json(
-        {
-          ok: false,
-          message: '계정 상태가 변경되어 탈퇴 취소를 처리하지 못했습니다.'
-        },
-        { status: 409 }
-      ));
+      return clearDeletionDecisionCookie(
+        NextResponse.json(
+          {
+            ok: false,
+            message: '계정 상태가 변경되어 탈퇴 취소를 처리하지 못했습니다.'
+          },
+          { status: 409 }
+        )
+      );
     console.error('Account deletion cancellation failed:', error);
     return NextResponse.json(
       { ok: false, message: '탈퇴 취소를 처리하지 못했습니다.' },

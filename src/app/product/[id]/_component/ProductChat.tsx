@@ -7,7 +7,7 @@ import { timeForToday } from '@libs/client/timeForToday';
 import { useComments } from '@libs/client/comments';
 import { useCurrentUser } from '@libs/client/useCurrentUser';
 import CommentContent from '@components/CommentContent';
-import { Spinner } from '@app/@modal/(.)product/[id]/page';
+import Spinner from '@components/ProductCommentSpinner';
 
 type ProductChatProps = {
   data: ProductDetailType | undefined;

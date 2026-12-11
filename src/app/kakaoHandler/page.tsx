@@ -16,7 +16,7 @@ interface LoginResponse {
   refresh?: string;
   reason?: number;
   linkProof?: string;
-  userInfo: any;
+  userInfo: unknown;
   userId: number;
   pendingDeletion?: boolean;
   deletionRequestedAt?: string;
@@ -46,7 +46,8 @@ const KakaoHandler: NextPage = () => {
     } catch (error) {
       setLinkError(
         axios.isAxiosError<{ message?: string }>(error)
-          ? error.response?.data?.message ?? '카카오 연결을 다시 시도해주세요.'
+          ? (error.response?.data?.message ??
+              '카카오 연결을 다시 시도해주세요.')
           : '카카오 연결을 다시 시도해주세요.'
       );
       setLinking(false);
@@ -110,7 +111,7 @@ const KakaoHandler: NextPage = () => {
         store.dispatch(setRestoreState(true));
         store.dispatch(setLogedIn(true));
         queryClient.invalidateQueries({ queryKey: ['userInfo'] });
-        res.data.userInfo ? router.push('/') : null;
+        if (res.data.userInfo) router.push('/');
       })
       .catch((error) => {
         const message = axios.isAxiosError<{ message?: string }>(error)
@@ -124,7 +125,10 @@ const KakaoHandler: NextPage = () => {
   if (!linkProof) return <div>카톡 로그인중</div>;
 
   return (
-    <form onSubmit={linkKakao} className="mx-auto mt-20 max-w-sm space-y-4 px-4">
+    <form
+      onSubmit={linkKakao}
+      className="mx-auto mt-20 max-w-sm space-y-4 px-4"
+    >
       <h1 className="text-xl font-semibold">기존 계정에 카카오 연결</h1>
       <label className="block">
         기존 계정 비밀번호
@@ -137,8 +141,20 @@ const KakaoHandler: NextPage = () => {
           className="mt-1 block w-full rounded border px-3 py-2"
         />
       </label>
-      <button type="submit" disabled={linking} className="rounded bg-indigo-600 px-4 py-2 text-white">연결하기</button>
-      <button type="button" onClick={() => router.replace('/signin')} className="ml-3 px-2 py-2">취소</button>
+      <button
+        type="submit"
+        disabled={linking}
+        className="rounded bg-indigo-600 px-4 py-2 text-white"
+      >
+        연결하기
+      </button>
+      <button
+        type="button"
+        onClick={() => router.replace('/signin')}
+        className="ml-3 px-2 py-2"
+      >
+        취소
+      </button>
       {linkError && <p role="alert">{linkError}</p>}
     </form>
   );

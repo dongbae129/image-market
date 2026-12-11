@@ -20,7 +20,10 @@ export async function POST(request: NextRequest) {
       { status: 401 }
     );
 
-  let body: { confirmFinalDeletion?: unknown; deletionRequestedAt?: unknown } | null;
+  let body: {
+    confirmFinalDeletion?: unknown;
+    deletionRequestedAt?: unknown;
+  } | null;
   try {
     body = await request.json();
   } catch {
@@ -39,17 +42,22 @@ export async function POST(request: NextRequest) {
   try {
     decision = readDeletionLoginChallenge(decisionToken);
   } catch {
-    return clearDeletionDecisionCookie(NextResponse.json(
-      {
-        ok: false,
-        message: '최종 탈퇴 확인이 만료되었습니다. 다시 로그인해주세요.'
-      },
-      { status: 401 }
-    ));
+    return clearDeletionDecisionCookie(
+      NextResponse.json(
+        {
+          ok: false,
+          message: '최종 탈퇴 확인이 만료되었습니다. 다시 로그인해주세요.'
+        },
+        { status: 401 }
+      )
+    );
   }
   if (body.deletionRequestedAt !== decision.deletionRequestedAt.toISOString())
     return NextResponse.json(
-      { ok: false, message: '현재 탈퇴 신청과 다른 화면입니다. 다시 로그인해주세요.' },
+      {
+        ok: false,
+        message: '현재 탈퇴 신청과 다른 화면입니다. 다시 로그인해주세요.'
+      },
       { status: 409 }
     );
 
@@ -69,28 +77,37 @@ export async function POST(request: NextRequest) {
     user.delete ||
     user.deletedAt ||
     user.deletionStatus !== 'PENDING' ||
-    user.deletionRequestedAt?.getTime() !== decision.deletionRequestedAt.getTime() ||
+    user.deletionRequestedAt?.getTime() !==
+      decision.deletionRequestedAt.getTime() ||
     !user.deletionScheduledAt ||
     user.deletionScheduledAt > new Date()
   )
-    return clearDeletionDecisionCookie(NextResponse.json(
-      {
-        ok: false,
-        message: '현재 탈퇴 신청을 확인할 수 없거나 유예기간이 끝나지 않았습니다. 다시 로그인해주세요.'
-      },
-      { status: 409 }
-    ));
-
-  try {
-    const result = await finalizeUserDeletion(user.id, decision.deletionRequestedAt);
-    if (!result.finalized)
-      return clearDeletionDecisionCookie(NextResponse.json(
+    return clearDeletionDecisionCookie(
+      NextResponse.json(
         {
           ok: false,
-          message: '계정 상태가 변경되어 최종 탈퇴를 처리하지 못했습니다.'
+          message:
+            '현재 탈퇴 신청을 확인할 수 없거나 유예기간이 끝나지 않았습니다. 다시 로그인해주세요.'
         },
         { status: 409 }
-      ));
+      )
+    );
+
+  try {
+    const result = await finalizeUserDeletion(
+      user.id,
+      decision.deletionRequestedAt
+    );
+    if (!result.finalized)
+      return clearDeletionDecisionCookie(
+        NextResponse.json(
+          {
+            ok: false,
+            message: '계정 상태가 변경되어 최종 탈퇴를 처리하지 못했습니다.'
+          },
+          { status: 409 }
+        )
+      );
   } catch (error) {
     const message =
       error instanceof Error

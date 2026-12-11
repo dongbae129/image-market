@@ -7,6 +7,7 @@ import SearchBox from '@components/SearchInput';
 import ThemeToggle from '@components/themeToggle';
 import { useCurrentUser } from '@libs/client/useCurrentUser';
 import { profileAvatarSrc } from '@libs/profileAvatar';
+import { Suspense } from 'react';
 
 export default function Header() {
   const pathname = usePathname();
@@ -75,7 +76,9 @@ export default function Header() {
         </div>
 
         {/* 2. Center Search Bar */}
-        <SearchBox />
+        <Suspense fallback={<div className="h-12 w-full max-w-2xl" />}>
+          <SearchBox />
+        </Suspense>
         {/* <div className="flex-1 max-w-xl">
           <div className="relative">
             <Search className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />

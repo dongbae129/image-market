@@ -23,7 +23,9 @@ const Signin: NextPage = () => {
   const [isRedirecting, setIsRedirecting] = useState(false);
   const [showDeletionDecision, setShowDeletionDecision] = useState(false);
   const [deletionExpired, setDeletionExpired] = useState(false);
-  const [deletionRequestedAt, setDeletionRequestedAt] = useState<string | null>(null);
+  const [deletionRequestedAt, setDeletionRequestedAt] = useState<string | null>(
+    null
+  );
   const [deletionScheduledAt, setDeletionScheduledAt] = useState<string | null>(
     null
   );
@@ -37,7 +39,9 @@ const Signin: NextPage = () => {
       params.has('pendingDeletion');
     if (pendingDeletion) {
       const scheduledAt = sessionStorage.getItem('accountDeletionScheduledAt');
-      setDeletionRequestedAt(sessionStorage.getItem('accountDeletionRequestedAt'));
+      setDeletionRequestedAt(
+        sessionStorage.getItem('accountDeletionRequestedAt')
+      );
       setShowDeletionDecision(true);
       setDeletionScheduledAt(scheduledAt);
       setDeletionExpired(
@@ -231,9 +235,27 @@ const Signin: NextPage = () => {
     <AuthCard>
       <SnsSign snsMessage="로그인" separationMessage="아이디로 로그인" />
       <form className="mt-6 space-y-4" onSubmit={handleSubmit(onValid)}>
-        <AuthField label="id" id="userId" type="text" autoComplete="username" required {...register('userId', { required: true })} />
-        <AuthField label="password" id="password" type="password" autoComplete="current-password" required {...register('password', { required: true })} />
-        {errorMsg && <p role="status" className="text-sm leading-5 text-rose-700">{errorMsg}</p>}
+        <AuthField
+          label="id"
+          id="userId"
+          type="text"
+          autoComplete="username"
+          required
+          {...register('userId', { required: true })}
+        />
+        <AuthField
+          label="password"
+          id="password"
+          type="password"
+          autoComplete="current-password"
+          required
+          {...register('password', { required: true })}
+        />
+        {errorMsg && (
+          <p role="status" className="text-sm leading-5 text-rose-700">
+            {errorMsg}
+          </p>
+        )}
         <AuthSubmit loading={isLoading}>LOGIN</AuthSubmit>
       </form>
     </AuthCard>

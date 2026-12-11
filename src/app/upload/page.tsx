@@ -104,11 +104,22 @@
 'use client';
 
 import ProductEditor from '@app/upload/_component/ProductEditor';
+import { Suspense } from 'react';
 
 export type UploadImageItem = {
   file: File; // 백엔드/S3 전송용 실제 바이너리 파일
   preview: string; // 화면에 그리기 위한 로컬 미리보기 URL
 };
 export default function UploadPage() {
-  return <ProductEditor mode="create" />;
+  return (
+    <Suspense
+      fallback={
+        <p role="status" className="p-8 text-center">
+          업로드 화면을 불러오는 중입니다.
+        </p>
+      }
+    >
+      <ProductEditor mode="create" />
+    </Suspense>
+  );
 }

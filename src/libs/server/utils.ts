@@ -1,6 +1,6 @@
 import { JwtPayload } from 'jsonwebtoken';
 import multer from 'multer';
-import { NextApiRequest, NextApiResponse } from 'next';
+import type { NextApiRequest, NextApiResponse } from 'next';
 // import  { NextHandler } from 'next-connect';
 import path from 'path';
 import { checkAuth, checkAuthResponse } from '@libs/server/auth';
@@ -10,7 +10,7 @@ import { Request, Response } from 'express';
 import { Product } from '@prisma/client';
 export interface ResponseType {
   ok: boolean;
-  [key: string]: any;
+  [key: string]: unknown;
 }
 export interface TokenPayload extends JwtPayload {
   id: number;
@@ -20,7 +20,7 @@ export const storage = multer.diskStorage({
   destination: function (req: Request, file, cb) {
     cb(null, './public/uploads');
   },
-  filename: function (req: any, file, cb) {
+  filename: function (req: Request & { filename?: string }, file, cb) {
     file.originalname = Buffer.from(file.originalname, 'latin1').toString(
       'utf8'
     );
@@ -39,7 +39,7 @@ export const storage = multer.diskStorage({
 export const fileFilter = (
   req: Request,
   file: Express.Multer.File,
-  cb: any
+  cb: multer.FileFilterCallback
 ) => {
   const ext = path.extname(file.originalname);
   if (ext !== '.png' && ext !== '.jpg' && ext !== '.jpeg') {
@@ -99,7 +99,7 @@ interface LogedInType extends NextApiRequest {
 }
 export const isLogedIn = async (
   req: LogedInType,
-  res: any,
+  res: NextApiResponse<ResponseType>,
   next: () => void
 ) => {
   const auth = await checkAuth();
@@ -136,7 +136,7 @@ export const upLoader = (
 
 export const dbNow = (): Date => dayjs().add(9, 'hour').toDate();
 
-export const timeForToday = (value: any) => {
+export const timeForToday = (value: string | number | Date) => {
   const today = new Date();
   const timeValue = new Date(value);
 

@@ -1,4 +1,3 @@
-import Input from '@app/_components/input';
 import style from './headmenu.module.css';
 import { NextPage } from 'next';
 import Link from 'next/link';
@@ -12,19 +11,9 @@ import { User } from '@prisma/client';
 // import Sidebar from './sidebar';
 // import store from '@/reducers/store';
 
-interface HeadSearch {
-  search: string;
-}
 export interface userResponse {
   ok: boolean;
   user: User;
-}
-interface UploadProductForm {
-  image: FileList;
-  title: string;
-  description?: string;
-  productAuth: boolean;
-  ratio: number;
 }
 const HeadMenu: NextPage = () => {
   return (

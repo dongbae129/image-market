@@ -2,7 +2,10 @@ import { Prisma } from '@prisma/client';
 import { dispatchBoardDeletion } from '@libs/server/boardDeletion';
 import { getLoginIdDigest } from '@libs/server/userDeletion';
 import client from '@libs/server/client';
-import { createStorageCleanupJob, dispatchStorageCleanupJob } from '@libs/server/storageCleanup';
+import {
+  createStorageCleanupJob,
+  dispatchStorageCleanupJob
+} from '@libs/server/storageCleanup';
 
 export async function finalizeUserDeletion(
   userId: number,
@@ -26,7 +29,8 @@ export async function finalizeUserDeletion(
       !['PENDING', 'FINALIZING'].includes(user.deletionStatus) ||
       (expectedRequestedAt &&
         (user.deletionStatus !== 'PENDING' ||
-          user.deletionRequestedAt?.getTime() !== expectedRequestedAt.getTime())) ||
+          user.deletionRequestedAt?.getTime() !==
+            expectedRequestedAt.getTime())) ||
       !user.deletionScheduledAt ||
       user.deletionScheduledAt > new Date()
     ) {

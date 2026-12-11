@@ -1,19 +1,16 @@
 'use client';
 import { UseFormRegisterReturn } from 'react-hook-form';
-import { useState } from 'react';
+import type { InputHTMLAttributes } from 'react';
 import { labelOb } from '@libs/client/data/data';
-interface InputProps {
+interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   label?: string;
   name: string;
   required?: boolean;
   register?: UseFormRegisterReturn;
   imgbool?: string;
   inputValue?: string | null | undefined;
-  [key: string]: any;
-}
-
-interface LabelType {
-  [key: string]: string;
+  paddingleft?: string;
+  classname?: string;
 }
 const Input = ({
   label,
@@ -23,12 +20,8 @@ const Input = ({
   paddingleft,
   classname,
   imgbool,
-  type,
-  inputValue,
-  setRegister,
-  ...rest
+  type
 }: InputProps) => {
-  const [value, setV] = useState('');
   // console.log('value:', value, 'inputValue:', inputValue, 'V??');
   // if (setRegister) {
   //   setRegister('title', value);
@@ -50,11 +43,6 @@ const Input = ({
 
           // value={name === 'image' || name === 'search' ? undefined : value}
           {...register}
-          onChange={
-            name === 'image' || name === 'search'
-              ? register?.onChange
-              : (e) => setV(e.target.value)
-          }
           // ref={name === 'title' ? inputRef : register?.ref}
           // {...rest}
         />

@@ -25,7 +25,12 @@ export async function GET(_request: NextRequest, context: RouteContext) {
   const { jobId } = await context.params;
   const job = await client.userAvatarJob.findFirst({
     where: { id: jobId, userId },
-    select: { id: true, status: true, updatedAt: true, user: { select: sessionAccountSelect } }
+    select: {
+      id: true,
+      status: true,
+      updatedAt: true,
+      user: { select: sessionAccountSelect }
+    }
   });
   if (!job)
     return NextResponse.json(
@@ -33,14 +38,19 @@ export async function GET(_request: NextRequest, context: RouteContext) {
       { status: 404 }
     );
   if (!isActiveSessionAccount(job.user, auth.sessionVersion))
-    return NextResponse.json({ ok: false, message: '다시 로그인해주세요.' }, { status: 401 });
+    return NextResponse.json(
+      { ok: false, message: '다시 로그인해주세요.' },
+      { status: 401 }
+    );
   return NextResponse.json({
     ok: true,
     job: {
       id: job.id,
       status: job.status,
-      canRetry: ['CREATED', 'PENDING'].includes(job.status) ||
-        (job.status === 'QUEUED' && Date.now() - job.updatedAt.getTime() >= 5 * 60 * 1000),
+      canRetry:
+        ['CREATED', 'PENDING'].includes(job.status) ||
+        (job.status === 'QUEUED' &&
+          Date.now() - job.updatedAt.getTime() >= 5 * 60 * 1000),
       message:
         job.status === 'FAILED'
           ? '이미지 처리에 실패했습니다. 사진을 다시 올려주세요.'
@@ -80,13 +90,17 @@ export async function POST(request: NextRequest, context: RouteContext) {
       { status: 404 }
     );
   if (!isActiveSessionAccount(job.user, auth.sessionVersion))
-    return NextResponse.json({ ok: false, message: '다시 로그인해주세요.' }, { status: 401 });
+    return NextResponse.json(
+      { ok: false, message: '다시 로그인해주세요.' },
+      { status: 401 }
+    );
   if (job.revision !== job.user.avatarRevision)
     return NextResponse.json(
       { ok: false, message: '더 최근의 사진 변경 요청이 있습니다.' },
       { status: 409 }
     );
-  const staleQueue = job.status === 'QUEUED' &&
+  const staleQueue =
+    job.status === 'QUEUED' &&
     Date.now() - job.updatedAt.getTime() >= 5 * 60 * 1000;
   if ((job.status === 'QUEUED' && !staleQueue) || job.status === 'COMPLETED')
     return NextResponse.json({ ok: true, status: job.status });
@@ -98,11 +112,16 @@ export async function POST(request: NextRequest, context: RouteContext) {
 
   if (job.status === 'CREATED') {
     try {
-      const object = await s3.send(new HeadObjectCommand({
-        Bucket: process.env.AWS_S3_BUCKET_NAME,
-        Key: job.tempKey
-      }));
-      if (!object.ContentLength || object.ContentLength > MAX_PROFILE_AVATAR_BYTES)
+      const object = await s3.send(
+        new HeadObjectCommand({
+          Bucket: process.env.AWS_S3_BUCKET_NAME,
+          Key: job.tempKey
+        })
+      );
+      if (
+        !object.ContentLength ||
+        object.ContentLength > MAX_PROFILE_AVATAR_BYTES
+      )
         return NextResponse.json(
           { ok: false, message: '1MB 이하의 사진을 다시 올려주세요.' },
           { status: 400 }
@@ -110,7 +129,10 @@ export async function POST(request: NextRequest, context: RouteContext) {
     } catch (error) {
       console.error('Could not verify profile image upload:', job.id, error);
       return NextResponse.json(
-        { ok: false, message: '업로드한 사진을 확인할 수 없습니다. 사진을 다시 올려주세요.' },
+        {
+          ok: false,
+          message: '업로드한 사진을 확인할 수 없습니다. 사진을 다시 올려주세요.'
+        },
         { status: 409 }
       );
     }
@@ -148,7 +170,12 @@ export async function POST(request: NextRequest, context: RouteContext) {
     return NextResponse.json({ ok: true, status: 'QUEUED' }, { status: 202 });
   } catch (error) {
     await client.userAvatarJob.updateMany({
-      where: { id: job.id, userId, status: 'QUEUED', attempts: job.attempts + 1 },
+      where: {
+        id: job.id,
+        userId,
+        status: 'QUEUED',
+        attempts: job.attempts + 1
+      },
       data: {
         status: 'PENDING',
         lastError:
@@ -159,7 +186,10 @@ export async function POST(request: NextRequest, context: RouteContext) {
     });
     console.error('Could not dispatch profile image job:', job.id, error);
     return NextResponse.json(
-      { ok: false, message: '이미지 처리 요청을 보내지 못했습니다. 다시 시도해주세요.' },
+      {
+        ok: false,
+        message: '이미지 처리 요청을 보내지 못했습니다. 다시 시도해주세요.'
+      },
       { status: 503 }
     );
   }

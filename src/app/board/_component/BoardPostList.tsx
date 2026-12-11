@@ -3,21 +3,20 @@ import BoardPostCard from './BoardPostCard';
 import { useQuery } from '@tanstack/react-query';
 import {
   boardCoverPollInterval,
+  boardListKey,
   getBoardsServer
 } from '@app/board/_lib/getBoardsServer';
 import BoardNotice from '@app/board/_component/BoardNotice';
-import { useSearchParams } from 'next/navigation';
+import Link from 'next/link';
+import { boardHref, type BoardFilters } from '@libs/search';
 import { Pagination } from '@app/board/_component/Pagination';
 
-export default function BoardPostList() {
-  const searchParams = useSearchParams();
-  const pageParam = Number(searchParams.get('page'));
-  const currentPage =
-    Number.isSafeInteger(pageParam) && pageParam > 0 ? pageParam : 1;
-
+export default function BoardPostList({ filters }: { filters: BoardFilters }) {
+  const filtered = Boolean(filters.search || filters.category);
   const { data, isError, refetch } = useQuery({
-    queryKey: ['boards', { page: currentPage }],
-    queryFn: () => getBoardsServer(currentPage),
+    queryKey: boardListKey(filters),
+    queryFn: ({ signal }) =>
+      getBoardsServer(filters.page, undefined, filters, signal),
     staleTime: 5_000,
     refetchInterval: (query) => boardCoverPollInterval(query.state.data)
   });
@@ -43,13 +42,40 @@ export default function BoardPostList() {
   const { page, totalPages } = data.meta;
   return (
     <div className="w-full space-y-3">
-      <BoardNotice />
+      {!filtered && <BoardNotice />}
+      {filtered && (
+        <p role="status" className="text-sm text-slate-600">
+          {filters.search ? `“${filters.search}” 검색 결과` : '카테고리 게시글'}{' '}
+          {data.meta.totalItems.toLocaleString()}개
+        </p>
+      )}
 
       {data.boards.map((board) => (
         <BoardPostCard key={board.id} post={board} />
       ))}
 
-      <Pagination currentPage={page} totalPages={totalPages} />
+      {!data.boards.length && (
+        <p className="py-6 text-sm text-slate-600">
+          {filtered
+            ? '조건에 맞는 게시글이 없습니다.'
+            : '표시할 게시글이 없습니다.'}
+          {page > totalPages && (
+            <Link
+              className="ml-2 underline"
+              href={boardHref({ ...filters, page: totalPages })}
+            >
+              마지막 페이지로 이동
+            </Link>
+          )}
+        </p>
+      )}
+      {page <= totalPages && totalPages > 1 && (
+        <Pagination
+          currentPage={page}
+          totalPages={totalPages}
+          pageHref={(page) => boardHref({ ...filters, page })}
+        />
+      )}
       {/* <div className="flex items-center justify-center gap-1.5 pt-6">
         <button className="w-9 h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-400 text-xs font-bold transition">
           <ChevronLeft className="w-4 h-4" />

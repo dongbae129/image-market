@@ -7,6 +7,8 @@ import { NextResponse } from 'next/server';
 import client from '@libs/server/client';
 import { isModerationAdmin } from '@libs/server/moderationAccess';
 
+export const dynamic = 'force-dynamic';
+
 export const GET = async () => {
   try {
     const { auth, user } = await getAuthenticatedAccount();

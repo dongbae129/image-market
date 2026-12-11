@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "next-env.d.ts",
+    "env.d.ts",
+    ".next/types/**/*.ts",
+    "src/middleware.ts",
+    "src/instrumentation.ts",
+    "src/app/**/page.tsx",
+    "src/app/**/layout.tsx",
+    "src/app/**/template.tsx",
+    "src/app/**/loading.tsx",
+    "src/app/**/error.tsx",
+    "src/app/**/global-error.tsx",
+    "src/app/**/not-found.tsx",
+    "src/app/**/default.tsx",
+    "src/app/**/route.ts",
+    "src/pages/**/*"
+  ],
+  "exclude": ["node_modules"]
+}

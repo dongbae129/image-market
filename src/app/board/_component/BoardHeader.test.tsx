@@ -1,8 +1,15 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import BoardHeader from './BoardHeader';
 import { useCurrentUser } from '@libs/client/useCurrentUser';
 
-jest.mock('next/navigation', () => ({ usePathname: () => '/' }));
+const mockPush = jest.fn();
+let mockPathname = '/';
+let mockSearchParams = new URLSearchParams();
+jest.mock('next/navigation', () => ({
+  usePathname: () => mockPathname,
+  useSearchParams: () => mockSearchParams,
+  useRouter: () => ({ push: mockPush })
+}));
 jest.mock('@components/themeToggle', () => ({
   __esModule: true,
   default: () => null
@@ -12,6 +19,12 @@ jest.mock('@libs/client/useCurrentUser', () => ({
 }));
 
 const currentUser = jest.mocked(useCurrentUser);
+
+beforeEach(() => {
+  mockPathname = '/';
+  mockSearchParams = new URLSearchParams();
+  mockPush.mockClear();
+});
 
 test('does not offer a sign-in link while the current session is being checked', () => {
   currentUser.mockReturnValue({ isPending: true } as ReturnType<
@@ -48,4 +61,43 @@ test('shows the shared default avatar and the sign-in link to a guest', () => {
     'src',
     '/localimages/default-avatar.svg'
   );
+});
+
+test('submits the Feen search without changing literal plus and ampersand characters', () => {
+  currentUser.mockReturnValue({ data: null } as ReturnType<
+    typeof useCurrentUser
+  >);
+  render(<BoardHeader />);
+  fireEvent.change(screen.getByRole('textbox', { name: '검색어' }), {
+    target: { value: '  C++ & Blender  ' }
+  });
+  fireEvent.submit(screen.getByRole('search'));
+  const url = new URL(mockPush.mock.calls[0][0], 'https://example.test');
+  expect(url.pathname).toBe('/product');
+  expect(url.searchParams.get('search')).toBe('C++ & Blender');
+});
+
+test('starts a new board search on page one and keeps the current category', () => {
+  mockPathname = '/board';
+  mockSearchParams = new URLSearchParams({
+    search: '조명',
+    category: 'feedback',
+    page: '3'
+  });
+  currentUser.mockReturnValue({ data: null } as ReturnType<
+    typeof useCurrentUser
+  >);
+  render(<BoardHeader />);
+  const input = screen.getByRole('textbox', { name: '검색어' });
+  expect(input).toHaveValue('조명');
+  expect(
+    screen.getByRole('button', { name: '검색 대상: 게시판' })
+  ).toBeInTheDocument();
+  fireEvent.change(input, { target: { value: '블렌더' } });
+  fireEvent.click(screen.getByRole('button', { name: '검색' }));
+  const url = new URL(mockPush.mock.calls[0][0], 'https://example.test');
+  expect(url.pathname).toBe('/board');
+  expect(url.searchParams.get('search')).toBe('블렌더');
+  expect(url.searchParams.get('category')).toBe('feedback');
+  expect(url.searchParams.has('page')).toBe(false);
 });

@@ -1,5 +1,6 @@
 import type { BoardCardPost } from '@app/board/_component/BoardPostCard';
 import type { PaginationMeta } from '@app/board/types/board';
+import { boardParams, type BoardFilters } from '@libs/search';
 
 type BoardsResponse = { boards: BoardCardPost[]; meta: PaginationMeta };
 
@@ -12,23 +13,31 @@ export const boardCoverPollInterval = (data?: {
 
 export const getBoardsServer = async (
   page: number,
-  userId?: string
+  userId?: string,
+  filters?: Pick<BoardFilters, 'search' | 'category'>,
+  signal?: AbortSignal
 ): Promise<BoardsResponse> => {
-  const params = new URLSearchParams({ page: String(page) });
+  const params = filters
+    ? boardParams({ ...filters, page })
+    : new URLSearchParams({ page: String(page) });
   if (userId) params.set('userId', userId);
-  const res = await fetch(
-    `${process.env.NEXT_PUBLIC_API_URL || ''}/api/board?${params}`,
-    {
-      next: {
-        tags: ['boards']
-      },
-      cache: 'no-store'
-    }
-  );
+  const route = filters?.search ? '/api/search/boards' : '/api/board';
+  const baseUrl =
+    typeof window === 'undefined' ? process.env.NEXT_PUBLIC_API_URL || '' : '';
+  const res = await fetch(`${baseUrl}${route}?${params}`, {
+    next: {
+      tags: ['boards']
+    },
+    cache: 'no-store',
+    signal
+  });
 
   if (!res.ok) throw new Error('board server fail');
   return res.json();
 };
+
+export const boardListKey = (filters: BoardFilters) =>
+  ['boards', filters] as const;
 
 // import { QueryFunction } from "@tanstack/query-core";
 // import { Post } from "@/model/Post";

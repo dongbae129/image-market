@@ -6,7 +6,10 @@ import { cookies } from 'next/headers';
 //   import { NextApiRequest, NextApiResponse } from 'next';
 import { NextRequest, NextResponse } from 'next/server';
 import client from '@libs/server/client';
-import { isCurrentSession, type SessionClaims } from '@libs/server/sessionVersion';
+import {
+  isCurrentSession,
+  type SessionClaims
+} from '@libs/server/sessionVersion';
 type RefershTokenProps = {
   userId: string;
   familyId: string;
@@ -34,12 +37,23 @@ export const GET = async (req: NextRequest) => {
     const payload = verify(
       token,
       process.env.REFRESH_TOKEN_SECRET
-    ) as JwtPayload & SessionClaims & { userId?: string; id?: number; familyId?: string; jti?: string };
+    ) as JwtPayload &
+      SessionClaims & {
+        userId?: string;
+        id?: number;
+        familyId?: string;
+        jti?: string;
+      };
     const userId = Number(payload.userId ?? payload.id);
     const account = Number.isSafeInteger(userId)
       ? await client.user.findUnique({
           where: { id: userId },
-          select: { delete: true, deletionStatus: true, deletedAt: true, sessionVersion: true }
+          select: {
+            delete: true,
+            deletionStatus: true,
+            deletedAt: true,
+            sessionVersion: true
+          }
         })
       : null;
     if (
@@ -54,11 +68,29 @@ export const GET = async (req: NextRequest) => {
       );
     }
     if (!isCurrentSession(payload, account.sessionVersion))
-      return NextResponse.json({ ok: false, message: '다시 로그인해주세요.' }, { status: 401 });
-    if (payload.familyId || payload.jti || payload.refreshIssuer !== undefined || account.sessionVersion > 0) {
-      const tokens = await rotateSessionByIssuer(token, payload, userId, account.sessionVersion, req.nextUrl.origin, 'app');
+      return NextResponse.json(
+        { ok: false, message: '다시 로그인해주세요.' },
+        { status: 401 }
+      );
+    if (
+      payload.familyId ||
+      payload.jti ||
+      payload.refreshIssuer !== undefined ||
+      account.sessionVersion > 0
+    ) {
+      const tokens = await rotateSessionByIssuer(
+        token,
+        payload,
+        userId,
+        account.sessionVersion,
+        req.nextUrl.origin,
+        'app'
+      );
       if (!tokens)
-        return NextResponse.json({ ok: false, message: '다시 로그인해주세요.' }, { status: 401 });
+        return NextResponse.json(
+          { ok: false, message: '다시 로그인해주세요.' },
+          { status: 401 }
+        );
       await setAuthCookies(tokens.accessToken, tokens.refreshToken);
       return NextResponse.json({ ok: true, accessToken: tokens.accessToken });
     }
@@ -103,11 +135,19 @@ export const POST = async (req: NextRequest) => {
     ) as RefershTokenProps & SessionClaims;
     const userId = Number(decoded.userId);
     if (!Number.isSafeInteger(userId) || userId <= 0)
-      return NextResponse.json({ ok: false, message: '다시 로그인해주세요.' }, { status: 401 });
+      return NextResponse.json(
+        { ok: false, message: '다시 로그인해주세요.' },
+        { status: 401 }
+      );
 
     const account = await client.user.findUnique({
       where: { id: userId },
-      select: { delete: true, deletionStatus: true, deletedAt: true, sessionVersion: true }
+      select: {
+        delete: true,
+        deletionStatus: true,
+        deletedAt: true,
+        sessionVersion: true
+      }
     });
     if (
       !account ||
@@ -122,16 +162,32 @@ export const POST = async (req: NextRequest) => {
     }
 
     if (!isCurrentSession(decoded, account.sessionVersion))
-      return NextResponse.json({ ok: false, message: '다시 로그인해주세요.' }, { status: 401 });
-    const tokens = await rotateSessionByIssuer(refreshToken, decoded, userId, account.sessionVersion, req.nextUrl.origin, 'app');
+      return NextResponse.json(
+        { ok: false, message: '다시 로그인해주세요.' },
+        { status: 401 }
+      );
+    const tokens = await rotateSessionByIssuer(
+      refreshToken,
+      decoded,
+      userId,
+      account.sessionVersion,
+      req.nextUrl.origin,
+      'app'
+    );
     if (!tokens)
-      return NextResponse.json({ ok: false, message: '다시 로그인해주세요.' }, { status: 401 });
+      return NextResponse.json(
+        { ok: false, message: '다시 로그인해주세요.' },
+        { status: 401 }
+      );
     return NextResponse.json({
       accessToken: tokens.accessToken,
       newRefreshToken: tokens.refreshToken
     });
   } catch (error) {
-    console.error('Session restore failed:', (error as { code?: string })?.code);
+    console.error(
+      'Session restore failed:',
+      (error as { code?: string })?.code
+    );
     return NextResponse.json(
       {
         message: 'restore server error'

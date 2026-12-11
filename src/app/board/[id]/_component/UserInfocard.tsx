@@ -2,6 +2,10 @@ export default function UserInfocard({
   avatarClass,
   authorName,
   boardUserTrue
+}: {
+  avatarClass: string;
+  authorName: string;
+  boardUserTrue: boolean;
 }) {
   return (
     <section className="rounded-[18px] border border-slate-200 bg-white p-5">

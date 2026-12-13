@@ -31,6 +31,9 @@ const CONTENT_TYPE_BY_FORMAT = {
   avif: 'image/avif',
 };
 
+const imageFormat = ({ format, compression }) =>
+  format === 'heif' && compression === 'av1' ? 'avif' : format?.toLowerCase();
+
 const streamToBuffer = async (stream) => {
   if (!stream) throw new Error('S3 GetObject returned an empty body');
   const chunks = [];
@@ -145,7 +148,7 @@ const processSingleImage = async (tempKey) => {
   const inputBuffer = await streamToBuffer(response.Body);
   const baseImage = sharp(inputBuffer, { failOn: 'none' }).rotate();
   const metadata = await baseImage.metadata();
-  const format = metadata.format?.toLowerCase() || 'jpeg';
+  const format = imageFormat(metadata) || 'jpeg';
   if (!SUPPORTED_FORMATS.has(format)) {
     throw new Error(`Unsupported image format: ${format}`);
   }
@@ -227,7 +230,7 @@ const prepareUploadItems = async (payload) => {
   if (!['PRODUCT', 'BOARD'].includes(payload.tableType)) {
     throw new Error(`Unknown upload tableType: ${payload.tableType}`);
   }
-  if (!Array.isArray(payload.tempKeys) || payload.tempKeys.length === 0) {
+  if (!Array.isArray(payload.tempKeys)) {
     throw new Error('Upload message has no tempKeys');
   }
   if (payload.tableType === 'PRODUCT' && payload.tempKeys.length !== 1) {
@@ -299,8 +302,11 @@ const updateProductFromImage = async (productId, image) => {
   if (error) throw error;
 
   if (!data?.length) {
-    await deleteS3Keys(image.outputKeys);
-    return;
+    const current = await readProduct(productId);
+    if (current?.status !== 'READY' || current.image !== image.assetKey) {
+      await deleteS3Keys(image.outputKeys);
+      return;
+    }
   }
 
   await syncActiveProductVersionKey(
@@ -325,7 +331,12 @@ const updateBoardImageFromImage = async (boardId, image) => {
     .select('id');
   if (error) throw error;
 
-  if (!data?.length) await deleteS3Keys(image.outputKeys);
+  if (!data?.length) {
+    const current = await readBoardImage(boardId, image.targetId);
+    if (current?.status !== 'READY' || current.image !== image.assetKey) {
+      await deleteS3Keys(image.outputKeys);
+    }
+  }
 };
 
 const processUploadMessage = async (payload) => {
@@ -428,8 +439,7 @@ const processProfileImage = async ({ jobId }) => {
     limitInputPixels: 25_000_000
   });
   const metadata = await input.metadata();
-  const isAvif = metadata.format === 'heif' && metadata.compression === 'av1';
-  if ((!SUPPORTED_FORMATS.has(metadata.format) && !isAvif) ||
+  if (!SUPPORTED_FORMATS.has(imageFormat(metadata)) ||
       (metadata.pages ?? 1) > 1)
     throw new Error('Unsupported profile image format');
   const body = await input.rotate()

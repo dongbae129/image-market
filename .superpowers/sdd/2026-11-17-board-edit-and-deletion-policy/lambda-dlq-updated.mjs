@@ -100,30 +100,54 @@ const sameUploadedImage = (storedKey, tempUrl) => {
   return !!storedStem && storedStem === uploadedStem;
 };
 
+const isReadyForUpload = (row, tempUrl) =>
+  row?.status === 'READY' && sameUploadedImage(row.image, tempUrl);
+
+const readProduct = async (productId) => {
+  const { data, error } = await supabase
+    .from('Product')
+    .select('id,status,image')
+    .eq('id', productId)
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+};
+
+const readBoardImage = async (boardId, imageId) => {
+  const { data, error } = await supabase
+    .from('BoardImage')
+    .select('id,status,image')
+    .eq('id', imageId)
+    .eq('boardId', boardId)
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+};
+
 const markUploadFailedAndCollectKeys = async (payload, items) => {
   const tableType = payload.tableType || 'PRODUCT';
   const keysToDelete = [];
 
   if (tableType === 'PRODUCT') {
-    const { data: product, error: readError } = await supabase
-      .from('Product')
-      .select('id,status,image')
-      .eq('id', payload.feenId)
-      .maybeSingle();
-    if (readError) throw readError;
+    const product = await readProduct(payload.feenId);
 
     const item = items[0];
     const sameCurrentImage =
       product && sameUploadedImage(product.image, item.tempUrl);
-    const alreadyReady = product?.status === 'READY' && sameCurrentImage;
+    let alreadyReady = isReadyForUpload(product, item.tempUrl);
 
     if (sameCurrentImage && product.status === 'PROCESSING') {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('Product')
         .update({ status: 'FAILED', updatedAt: new Date().toISOString() })
         .eq('id', payload.feenId)
-        .eq('status', 'PROCESSING');
+        .eq('status', 'PROCESSING')
+        .eq('image', product.image)
+        .select('id');
       if (error) throw error;
+      if (!data?.length) {
+        alreadyReady = isReadyForUpload(await readProduct(payload.feenId), item.tempUrl);
+      }
     }
 
     // If this failed image had already created a Pro version, do not leave
@@ -160,25 +184,27 @@ const markUploadFailedAndCollectKeys = async (payload, items) => {
     for (const item of items) {
       if (!item.targetId)
         throw new Error('Board DLQ item has no BoardImage ID');
-      const { data: boardImage, error: readError } = await supabase
-        .from('BoardImage')
-        .select('id,status,image')
-        .eq('id', item.targetId)
-        .eq('boardId', payload.feenId)
-        .maybeSingle();
-      if (readError) throw readError;
+      const boardImage = await readBoardImage(payload.feenId, item.targetId);
 
       const sameCurrentImage =
         boardImage && sameUploadedImage(boardImage.image, item.tempUrl);
-      const alreadyReady = boardImage?.status === 'READY' && sameCurrentImage;
+      let alreadyReady = isReadyForUpload(boardImage, item.tempUrl);
       if (sameCurrentImage && boardImage.status === 'PROCESSING') {
-        const { error } = await supabase
+        const { data, error } = await supabase
           .from('BoardImage')
           .update({ status: 'FAILED' })
           .eq('id', item.targetId)
           .eq('boardId', payload.feenId)
-          .eq('status', 'PROCESSING');
+          .eq('status', 'PROCESSING')
+          .eq('image', boardImage.image)
+          .select('id');
         if (error) throw error;
+        if (!data?.length) {
+          alreadyReady = isReadyForUpload(
+            await readBoardImage(payload.feenId, item.targetId),
+            item.tempUrl
+          );
+        }
       }
 
       keysToDelete.push(

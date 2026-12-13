@@ -395,7 +395,6 @@ function ProductCardLink({
   const className = 'w-full h-full block relative';
   // A full navigation from search bypasses the root feed's intercepted route.
   return search ? (
-    // eslint-disable-next-line @next/next/no-html-link-for-pages
     <a href={href} className={className}>
       {children}
     </a>

@@ -8,7 +8,7 @@ import {
 } from '@libs/server/sessionVersion';
 
 export const authLinkCheck = async () => {
-  const urlAccessToken = headers().get('authorization');
+  const urlAccessToken = (await headers()).get('authorization');
   // const urlAccessToken = req.headers['authorization']?.split(' ')[1];
   if (urlAccessToken) {
     try {
@@ -66,8 +66,8 @@ type VerifyType =
   | { checkError: false; userId: string; sessionVersion: number };
 
 export const checkAuth = async (): Promise<VerifyType> => {
-  const headerToken = headers().get('authorization')?.split(' ')[1];
-  const token = headerToken || cookies().get('accessToken')?.value;
+  const headerToken = (await headers()).get('authorization')?.split(' ')[1];
+  const token = headerToken || (await cookies()).get('accessToken')?.value;
   if (!token) return { checkError: true, message: 'no access token' };
 
   try {
@@ -122,16 +122,16 @@ export const createAccessToken = (
 export const createRefreshToken = (id: number, type: number) =>
   sign({ id, type }, process.env.REFRESH_TOKEN_SECRET, { expiresIn: '20m' });
 
-export const sendAccesToken = (token: string) => {
-  cookies().set('accesToken', token, {
+export const sendAccesToken = async (token: string) => {
+  (await cookies()).set('accesToken', token, {
     // httpOnly: true,
     // maxAge: 60 * 10
     maxAge: 60 * 10 * 10
     // secure: true
   });
 };
-export const sendRefreshToken = (token: string) => {
-  cookies().set('refreshToken', token, {
+export const sendRefreshToken = async (token: string) => {
+  (await cookies()).set('refreshToken', token, {
     httpOnly: true,
     maxAge: 60 * 60 * 24 * 7,
     path: '/',

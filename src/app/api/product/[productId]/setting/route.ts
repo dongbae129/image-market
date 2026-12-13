@@ -19,7 +19,7 @@ type UpdateProductBody = {
 
 export async function PUT(
   request: NextRequest,
-  { params }: { params: { productId: string } }
+  { params }: { params: Promise<{ productId: string }> }
 ) {
   const auth = await checkAuth();
   if (auth.checkError || !auth.userId) {
@@ -29,7 +29,7 @@ export async function PUT(
     );
   }
 
-  const productId = Number(params.productId);
+  const productId = Number((await params).productId);
   if (!Number.isInteger(productId) || productId <= 0) {
     return NextResponse.json(
       { ok: false, message: '올바르지 않은 상품 ID입니다.' },

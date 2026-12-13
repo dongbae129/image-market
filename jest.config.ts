@@ -215,12 +215,30 @@ const createConfig = nextJest({ dir: './' })(config);
 
 export default async () => {
   const resolved = await createConfig();
+  const esmDependencies = [
+    'rettime',
+    'until-async',
+    '@open-draft/deferred-promise',
+    'sanitize-html',
+    'htmlparser2',
+    'domelementtype',
+    'domhandler',
+    'domutils',
+    'dom-serializer',
+    'entities'
+  ].join('|');
+  const nextNodeModules = '/node_modules/(?!.pnpm)(?!(';
   return {
     ...resolved,
-    transformIgnorePatterns: resolved.transformIgnorePatterns?.map((pattern) =>
-      pattern === '/node_modules/'
-        ? '/node_modules/(?!(rettime|until-async|@open-draft/deferred-promise)/)'
-        : pattern
+    // Preserve Next's exclusions while transpiling MSW and sanitize-html's ESM dependencies.
+    transformIgnorePatterns: resolved.transformIgnorePatterns?.map(
+      (pattern) => {
+        if (pattern === '/node_modules/')
+          return `/node_modules/(?!(${esmDependencies})/)`;
+        if (pattern.startsWith(nextNodeModules))
+          return `${nextNodeModules}${esmDependencies}|${pattern.slice(nextNodeModules.length)}`;
+        return pattern;
+      }
     )
   };
 };

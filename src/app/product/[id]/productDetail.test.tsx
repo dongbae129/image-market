@@ -28,7 +28,6 @@ jest.mock('next/router', () => ({
 }));
 jest.mock('next/image', () => {
   const Img = ({ ...props }) => {
-    // eslint-disable-next-line
     return <img {...props} />;
   };
   Img.displayName = 'NextImage';

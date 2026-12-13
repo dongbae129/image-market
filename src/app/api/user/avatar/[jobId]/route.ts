@@ -12,7 +12,7 @@ import { MAX_PROFILE_AVATAR_BYTES } from '@libs/profileAvatar';
 const sqs = new SQSClient({ region: process.env.AWS_REGION });
 const s3 = new S3Client({ region: process.env.AWS_REGION });
 
-type RouteContext = { params: { jobId: string } };
+type RouteContext = { params: Promise<{ jobId: string }> };
 
 export async function GET(_request: NextRequest, context: RouteContext) {
   const auth = await checkAuth();

@@ -10,7 +10,7 @@ import {
 } from '@libs/server/sessionVersion';
 
 export async function POST(request: NextRequest) {
-  const cookieStore = cookies();
+  const cookieStore = await cookies();
   const refreshToken = cookieStore.get('refreshToken')?.value;
   if (!refreshToken)
     return NextResponse.json({ error: '토큰이 없습니다.' }, { status: 401 });

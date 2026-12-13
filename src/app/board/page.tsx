@@ -119,14 +119,14 @@ async function getBoardData() {
 export default async function BoardPage({
   searchParams
 }: {
-  searchParams: {
+  searchParams: Promise<{
     page?: string | string[];
     search?: string | string[];
     category?: string | string[];
-  };
+  }>;
 }) {
   // 서버에서 데이터 즉시 페칭 (SSR)
-  const initial = readBoardFilters(searchParams);
+  const initial = readBoardFilters(await searchParams);
   const { filters, invalid } = initial;
   const { bestPosts, keywords } = await getBoardData();
   const queryClient = new QueryClient();

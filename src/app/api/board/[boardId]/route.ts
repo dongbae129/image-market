@@ -18,14 +18,14 @@ export interface PostBoardInfo {
   boardtag: string;
 }
 type Props = {
-  params: {
+  params: Promise<{
     boardId: string;
-  };
+  }>;
 };
 export const dynamic = 'force-dynamic';
 
 export const GET = async (req: NextRequest, { params }: Props) => {
-  const { boardId } = params;
+  const { boardId } = await params;
   console.log(boardId, 'boardId');
   if (!boardId)
     return NextResponse.json(
@@ -152,7 +152,7 @@ export const PUT = async (req: NextRequest, { params }: Props) => {
       }
     );
   }
-  const { boardId } = params;
+  const { boardId } = await params;
   let body: Record<string, unknown>;
   try {
     body = await req.json();
@@ -419,7 +419,7 @@ export const PUT = async (req: NextRequest, { params }: Props) => {
   }
 };
 export const DELETE = async (req: NextRequest, { params }: Props) => {
-  const { boardId } = params;
+  const { boardId } = await params;
   try {
     const auth = await checkAuth();
 

@@ -11,9 +11,9 @@ import { getUserInfo } from '@app/profile/_lib/getUserInfo';
 import { cookies } from 'next/headers';
 
 type Props = {
-  params: {
+  params: Promise<{
     name: string;
-  };
+  }>;
 };
 export interface GetProductsResponse {
   // ok: boolean;
@@ -23,7 +23,7 @@ export default async function MyProducts({ params }: Props) {
   const { name } = await params;
   if (!/^\d+$/.test(name) || Number(name) <= 0 || Number(name) > 2_147_483_647)
     notFound();
-  cookies();
+  await cookies();
   const queryClient = new QueryClient();
   await Promise.all([
     queryClient.prefetchInfiniteQuery({

@@ -30,10 +30,10 @@ const review = z
 
 export function PATCH(
   req: NextRequest,
-  { params }: { params: { reportId: string } }
+  { params }: { params: Promise<{ reportId: string }> }
 ) {
   return moderationResponse(true, async (userId) => {
-    const reportId = parseModerationId(params.reportId);
+    const reportId = parseModerationId((await params).reportId);
     const result = review.safeParse(await readModerationJson(req));
     if (reportId === null || !result.success) {
       return moderationJson({ error: 'INVALID_REVIEW' }, 400);

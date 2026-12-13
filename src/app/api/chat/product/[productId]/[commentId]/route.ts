@@ -1,10 +1,14 @@
 import type { NextRequest } from 'next/server';
 import { changeComment } from '../../../commentHandlers';
 
-type Props = { params: { productId: string; commentId: string } };
+type Props = { params: Promise<{ productId: string; commentId: string }> };
 
-export const PATCH = (req: NextRequest, { params }: Props) =>
-  changeComment(req, 'PATCH', 'product', params.productId, params.commentId);
+export const PATCH = async (req: NextRequest, { params }: Props) => {
+  const { productId, commentId } = await params;
+  return changeComment(req, 'PATCH', 'product', productId, commentId);
+};
 
-export const DELETE = (req: NextRequest, { params }: Props) =>
-  changeComment(req, 'DELETE', 'product', params.productId, params.commentId);
+export const DELETE = async (req: NextRequest, { params }: Props) => {
+  const { productId, commentId } = await params;
+  return changeComment(req, 'DELETE', 'product', productId, commentId);
+};

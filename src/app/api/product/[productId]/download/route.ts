@@ -20,7 +20,7 @@ const encodeRFC5987Value = (value: string) =>
 
 export async function GET(
   _request: NextRequest,
-  { params }: { params: { productId: string } }
+  { params }: { params: Promise<{ productId: string }> }
 ) {
   const auth = await checkActiveSession();
   if (auth.checkError || !auth.userId) {
@@ -30,7 +30,7 @@ export async function GET(
     );
   }
 
-  const productId = Number(params.productId);
+  const productId = Number((await params).productId);
   if (!Number.isInteger(productId) || productId <= 0) {
     return NextResponse.json(
       { ok: false, message: '올바르지 않은 상품 ID입니다.' },

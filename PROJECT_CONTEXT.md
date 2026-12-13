@@ -8,10 +8,10 @@
 
 | 영역 | 현재 구현 |
 | --- | --- |
-| 웹 | Next.js **14.2.14**, React **18.3.1**, TypeScript **5.6.2**. `src/app`의 **App Router**를 사용한다. `page.tsx`와 `layout.tsx`가 페이지를 구성하고, `src/app/api/**/route.ts`가 백엔드 HTTP API를 구현한다. `@modal/(.)product/[id]`는 병렬·가로채기 라우트로 피드에서 상품 상세를 모달로 연다. 같은 URL로 바로 진입하면 독립 상품 상세 페이지가 열린다. |
+| 웹 | Next.js **16.5.1**(16.x Active LTS), React **18.3.1**, TypeScript **5.6.2**. Next.js는 Node.js **20.9 이상**을 요구한다. `src/app`의 **App Router**를 사용한다. `page.tsx`와 `layout.tsx`가 페이지를 구성하고, `src/app/api/**/route.ts`가 백엔드 HTTP API를 구현한다. `@modal/(.)product/[id]`는 병렬·가로채기 라우트로 피드에서 상품 상세를 모달로 연다. 같은 URL로 바로 진입하면 독립 상품 상세 페이지가 열린다. [Next.js 16 업그레이드 가이드](https://nextjs.org/docs/app/guides/upgrading/version-16) |
 | 프런트엔드 | 서버 컴포넌트가 주요 화면의 초기 데이터를 미리 가져오고 TanStack Query v5로 하이드레이션한다. 홈·프로필은 TanStack Virtual의 스크롤 위치를 이용한 커스텀 masonry 가상화를 쓴다. Tailwind, CSS/SCSS, React Hook Form, React Quill을 사용한다. |
 | DB | **Supabase PostgreSQL**. Next.js는 **Prisma 5.20.0**으로 접근하고, main/DLQ Lambda는 **supabase-js v2**를 사용해 Data API와 RPC로 같은 DB를 갱신한다. 스키마와 마이그레이션은 `prisma/`에 있다. |
-| 이미지 | **S3**에 임시 파일, 원본, 파생 이미지를 저장한다. **CloudFront**가 미리보기와 아바타를 제공하며 `next/image`는 커스텀 로더를 사용한다. **Sharp**로 디코딩·리사이즈·인코딩한다. 웹 lockfile의 Sharp는 **0.33.5**이고 Lambda 번들의 실제 버전은 별도 확인이 필요하다. |
+| 이미지 | **S3**에 임시 파일, 원본, 파생 이미지를 저장한다. **CloudFront**가 미리보기와 아바타를 제공하며 `next/image`는 커스텀 로더를 사용한다. **Sharp**로 디코딩·리사이즈·인코딩한다. 웹 잠금 파일과 운영 main Lambda 배포 ZIP은 Sharp **0.35.6**을 사용한다. |
 | 비동기 작업 | Next.js Route Handler와 서버 유틸이 **SQS**로 메시지를 보낸다. 소스 큐가 main Lambda를, redrive 대상 DLQ가 DLQ Lambda를 호출하도록 설계돼 있다. 이미지 업로드 요청에서는 **S3 업로드 성공 후 Next.js의 완료 API가 SQS에 발행**한다. |
 | 인증과 외부 서비스 | JWT·쿠키 기반 앱 인증, bcrypt 로컬 비밀번호, Kakao OAuth 및 계정 연결, 일부 로그인·재발급·로그아웃의 Express 위임, SMTP 이메일, PortOne/Iamport 결제 확인을 사용한다. |
 
@@ -101,6 +101,10 @@ flowchart LR
 
 2026-12-11 배포 검증. `npm run build`가 번들 컴파일, 타입 검사, 린트, 정적 페이지 생성 59/59를 통과했다. 배포 검사 범위는 실제 라우트와 해당 라우트가 참조하는 소스이며, 테스트 및 배포 경로에서 참조하지 않는 실험 파일은 이 검사 범위 밖에 있다. Jest는 Next.js 변환과 MSW Node 서버 설정을 사용한다. 검색·게시판·신고·프로필·이미지 관련 자동 테스트 83개가 통과했다.
 
+Next.js 16.5.1 적용 후 Node.js 24.15.0에서 `npm run build`를 다시 실행해 린트, 타입 검사, 번들 컴파일, 정적 페이지 생성 57/57을 통과했다. Next.js 16에서 제거된 `next lint` 대신 `scripts/lint-production.cjs`로 배포 소스를 검사하고 webpack을 명시한다. 로컬 프로덕션 브라우저에서 상품 모달 열기·닫기, 게시판 검색어·카테고리·2페이지 복원, 잘못된 로그인 거부, 상품 이미지 미리보기를 확인했다. 관련 회귀 테스트 11개 스위트의 73개 테스트가 통과했다. 이후 실제 테스트 계정 로그인과 S3·SQS·운영 Lambda까지 이어지는 웹 업로드를 확인했다. [Lambda 운영 배포와 의존성 감사](#2026-12-12-lambda-운영-배포와-의존성-감사)
+
+전체 Jest 재실행에서 통과한 스위트는 19개, 실패한 스위트는 9개다. 실패한 스위트 목록은 업데이트 전 Next.js 14.2.14 커밋과 동일했다.
+
 ### 댓글 관리와 신고
 
 - 상품 상세·모달과 게시글 상세에서 댓글 작성자가 본인 댓글을 수정하거나 삭제한다. API는 활성 세션, 게시물 ID, 댓글 ID, 작성자 ID를 확인한다. 목록은 작성 시각과 ID를 함께 커서로 사용해 앞 페이지의 댓글이 삭제된 뒤에도 이어서 조회할 수 있다.
@@ -119,14 +123,14 @@ flowchart LR
 
 | 우선순위 | 확인 사항 | 보완 방향 |
 | --- | --- | --- |
-| 배포 전 | 저장소 전체 TypeScript 검사에서 오류 87개가 확인됐다. 관련 테스트 통과와 별개로 배포 빌드 성공 여부는 확인이 필요하다. | 배포에 쓰는 설정으로 빌드를 실행하고 차단 오류를 확인한다. 배포 환경의 `MODERATION_ADMIN_USER_IDS`를 확인하고, 관리자와 일반 계정으로 신고 목록·증거 열람의 접근 결과를 점검한다. |
+| 배포 전 | Next.js 16.5.1의 로컬 프로덕션 빌드는 통과했다. 기존 저장소 전체 TypeScript 검사에서 확인한 오류 87개는 배포 검사와 범위가 다르다. | 배포 환경의 `MODERATION_ADMIN_USER_IDS`를 확인하고, 관리자와 일반 계정으로 신고 목록·증거 열람의 접근 결과를 점검한다. |
 | 운영 전 | 논리 삭제된 댓글 본문과 신고 당시 원문을 보존한다. 일반 보관 기간과 파기 기준은 미정이다. | 보관 대상·기간·파기 기준을 정하고, 협조 요청 진행 중인 자료는 처리 종료까지 보존하는 예외 절차를 마련한다. |
 | 후속 UX | 자동 블라인드는 DB와 새 조회에 반영된다. 신고 성공 시 신고 버튼은 접수 메시지를 표시하며 열린 댓글 목록을 즉시 갱신하지 않는다. 이미 열어 둔 화면에는 다음 조회까지 본문이 남을 수 있다. | 신고한 화면에서 목록을 다시 조회하고, 댓글이 목록에서 빠져도 신고 접수 메시지를 확인할 수 있게 한다. 상품 상세·모달과 게시글 상세에서 확인한다. |
 
 ### 인증·권한·구매
 
 - 로그인 화면은 `POST /api/auth/login`을 사용한다. 로컬 사용자·탈퇴 상태를 Prisma로 확인한 뒤 일반 로그인은 `EXPRESS_BACKEND_URL`의 `/api/authlogin`에 위임한다. 저장소 내 별도 `/api/login`·`/api/authlogin`도 활성 Route Handler다. Kakao는 `/kakaoHandler` → `/api/oauth/kakao`에서 코드 교환·계정 조회/생성을 하고, 로컬 계정 연결 시 짧은 목적 제한 증명과 비밀번호를 확인한다.
-- API의 `checkAuth`는 Authorization Bearer 또는 `accessToken` 쿠키를 읽고 JWT 서명·목적 제한·사용자 ID를 확인한 뒤 DB에서 활성 계정인지 검사한다. Product/Board 수정·삭제와 프로필 작업 API는 서버에서 소유자를 확인한다. `src/middleware.ts`는 홈·프로필·로그인·가입 경로의 세션 확인·재발급을 보조한다. 로그인 화면 및 인터셉터가 사용하는 BFF 경로와, 미들웨어·기존 fetcher의 로컬 재발급 경로가 공존한다.
+- API의 `checkAuth`는 Authorization Bearer 또는 `accessToken` 쿠키를 읽고 JWT 서명·목적 제한·사용자 ID를 확인한 뒤 DB에서 활성 계정인지 검사한다. Product/Board 수정·삭제와 프로필 작업 API는 서버에서 소유자를 확인한다. `src/proxy.ts`는 홈·프로필·로그인·가입 경로의 세션 확인·재발급을 보조한다. 로그인 화면 및 인터셉터가 사용하는 BFF 경로와 Proxy·기존 fetcher의 로컬 재발급 경로가 공존한다.
 - 로컬 토큰 발급은 access **15분**, refresh **14일**을 사용한다. refresh의 `familyId/jti`는 앱 프로세스의 `Map`에서 관리하는 경로가 있다. 인증 쿠키 옵션과 JWT 수명은 호출 경로별로 확인해야 한다. 회원 탈퇴는 기본 **7일** 유예와 재인증·취소 경로를 두고, 최종 단계에서 계정 프로필 익명화·상품 철회·Board 삭제 발행·아바타 정리·필요 시 Kakao 연결 해제를 처리한다.
 - Pro 구매는 `ProductVersion` 단위이며 코인 또는 보너스 쿠폰을 차감하고 `ProductEntitlement`를 기록한다. 구매는 트랜잭션, 잔액 조건, 유니크 제약과 멱등 키를 사용한다. 활성 계정의 무료 상품 다운로드는 `736x/`, 권한이 있는 Pro 버전은 `original/`에 대해 **300초** S3 서명 URL을 반환한다. PortOne 코인 충전은 별도 `/api/pay` 흐름이다.
 
@@ -142,7 +146,7 @@ flowchart LR
 | 상품 상세·모달·구매 | [`src/app/product/[id]/`](<src/app/product/[id]/>), [`src/app/@modal/(.)product/[id]/`](<src/app/@modal/(.)product/[id]/>), [`src/app/api/product/[productId]/`](<src/app/api/product/[productId]/>), [`src/app/purchases/`](src/app/purchases/) |
 | Board 목록·상세·작성·댓글 | [`src/app/board/`](src/app/board/), [`src/app/api/board/`](src/app/api/board/), [`src/app/api/chat/`](src/app/api/chat/) |
 | 공개 프로필·계정 설정·아바타 | [`src/app/profile/`](src/app/profile/), [`src/app/api/user/`](src/app/api/user/), [`src/libs/profileAvatar.ts`](src/libs/profileAvatar.ts) |
-| 인증·OAuth·세션 갱신 | [`src/libs/server/auth.ts`](src/libs/server/auth.ts), [`src/app/api/auth/`](src/app/api/auth/), [`src/app/api/oauth/`](src/app/api/oauth/), [`src/middleware.ts`](src/middleware.ts), [`src/libs/client/axiosIntercepotr.ts`](src/libs/client/axiosIntercepotr.ts) |
+| 인증·OAuth·세션 갱신 | [`src/libs/server/auth.ts`](src/libs/server/auth.ts), [`src/app/api/auth/`](src/app/api/auth/), [`src/app/api/oauth/`](src/app/api/oauth/), [`src/proxy.ts`](src/proxy.ts), [`src/libs/client/axiosIntercepotr.ts`](src/libs/client/axiosIntercepotr.ts) |
 | DB·정리·재처리 | [`prisma/`](prisma/), [`src/libs/server/`](src/libs/server/), [`src/app/api/cron/`](src/app/api/cron/), [`scripts/`](scripts/) |
 | main/DLQ Lambda | [`.superpowers/sdd/2026-11-17-board-edit-and-deletion-policy/lambda-main-updated.mjs`](.superpowers/sdd/2026-11-17-board-edit-and-deletion-policy/lambda-main-updated.mjs), [`lambda-dlq-updated.mjs`](.superpowers/sdd/2026-11-17-board-edit-and-deletion-policy/lambda-dlq-updated.mjs). 같은 폴더의 `dlq-lambda-current-code.md`는 이전 복사본이다. |
 | 설계 기록·로컬 검증 | [`docs/superpowers/`](docs/superpowers/), [`.superpowers/sdd/`](.superpowers/sdd/), [Jest 설정](jest.config.ts), [`src/mocks/`](src/mocks/) |
@@ -183,10 +187,10 @@ flowchart LR
 | 우선순위 | 코드에서 확인한 현상과 영향 |
 | --- | --- |
 | 높음 | **Board 상세 GET의 읽기·쓰기 결합.** 동일 게시물의 `viewCount` 행에 쓰기가 집중된다. 상세 SSR·조회·폴링이 전체 댓글을 포함하므로 댓글 수에 따라 응답이 커지고, 댓글 전용 API와 중복 전송된다. 처리 중 2초 폴링도 조회수를 올린다. |
-| 높음 | **업로드의 DB 커밋과 큐 발행 사이 공백.** 일반 업로드의 발행 누락·프로세스 종료는 처리 상태나 임시 객체를 남길 수 있다. Product 생성의 레코드 쓰기는 여러 작업으로 나뉘고 Board 생성은 이미지가 0장이어도 빈 업로드 메시지를 발행하지만 main은 빈 `tempKeys`를 거부한다. Board 이미지 정리 실패는 현재 `profileKeys` 필터가 있는 storage-cleanups 재전송 API의 대상 범위도 확인해야 한다. |
-| 높음 | **동시 중복 도착 시 파생본 정리 경쟁.** 같은 업로드를 두 작업이 모두 `PROCESSING`으로 읽고 같은 키에 쓰는 경우, 조건부 DB 갱신에서 진 작업의 분기가 승자가 참조 중인 S3 결과물을 삭제할 수 있다. 소스가 보장하는 중복 전달 특성상 상태 확인과 객체 삭제의 경계를 검토해야 한다. [AWS SQS 이벤트 소스 문서](https://docs.aws.amazon.com/lambda/latest/dg/with-sqs.html) |
+| 높음 | **업로드의 DB 커밋과 큐 발행 사이 공백.** 일반 업로드의 발행 누락·프로세스 종료는 처리 상태나 임시 객체를 남길 수 있다. Product 생성의 레코드 쓰기는 여러 작업으로 나뉜다. 신규 웹 코드에서는 이미지 없는 Board의 SQS 발행을 건너뛴다. 운영 main Lambda는 이미 큐에 들어간 빈 Board 메시지도 정상 종료한다. Board 이미지 정리 실패는 현재 `profileKeys` 필터가 있는 storage-cleanups 재전송 API의 대상 범위도 확인해야 한다. |
+| 운영 반영 | **동시 중복 도착 시 파생본 정리 경쟁.** main Lambda는 조건부 갱신에 실패하면 현재 이미지 상태를 다시 읽고 다른 워커가 `READY`로 만든 파생본을 보존한다. DLQ Lambda도 이미지 키까지 조건에 포함하고 이미 `READY`가 된 파일을 보존한다. 중복·경합 결과는 배포 ZIP과 같은 의존성을 사용하는 로컬 테스트에서 재현해 검증했다. [AWS SQS 이벤트 소스 문서](https://docs.aws.amazon.com/lambda/latest/dg/with-sqs.html) |
 | 높음 | **디코딩과 이미지 수명 주기.** 일반 이미지 처리에서는 객체 전체를 버퍼로 만들고 이미지별로 통계·LQIP·두 번의 인코딩·원본 복사를 수행한다. SQS 배치의 레코드는 순차, Board 한 레코드의 이미지는 병렬이다. 일반 이미지에 아바타와 같은 명시적인 픽셀·프레임 한도가 없고 LQIP는 Board에도 계산되지만 저장하지 않는다. 버킷 내 임시/파생/철회 상품별 잔존량은 별도 계측이 필요하다. |
-| 중간 | **일반 AVIF 경로의 형식 불일치.** 로컬 Sharp 0.33.5에서 생성한 소형 AVIF는 `metadata().format='heif'`, `compression='av1'`을 반환했다. 아바타 핸들러는 이를 허용하지만 일반 핸들러의 허용 목록은 `avif`만 포함해, 같은 디코더 동작을 하는 Lambda에서는 정상 AVIF가 실패할 수 있다. Lambda 번들·배포 구성은 별도 확인한다. |
+| 운영 반영 | **일반 AVIF 처리.** Sharp 0.35.6은 AVIF를 `format='heif'`, `compression='av1'`로 보고한다. 운영 main Lambda는 이 조합을 `avif`로 인식한다. 상품·게시판의 `READY` 전환과 474px·736px AVIF 출력은 운영 Lambda에 연결된 웹에서 확인했다. |
 | 중간 | **목록·검색·브라우저 비용.** 홈의 ID 커서에는 명시적인 정렬이 없다. 프로필 상품은 ID 순서, Board 기본 목록은 작성일과 ID 순서를 사용한다. Board 목록은 매 페이지 count와 offset을 실행하며, 처리 중인 대표 이미지가 있으면 해당 조회가 주기적으로 반복된다. 검색은 Feen 제목·태그와 Board 제목·태그·본문에 부분 일치와 순위 계산을 적용한다. 홈과 Feen 검색은 가상화 후에도 누적된 카드의 위치를 계산한다. 검색 최적화는 배포 후 기준선과 전후 수치로 검증한다. |
 | 중간 | **캐시와 응답 스키마.** 여러 SSR 화면이 Route Handler를 HTTP로 다시 부른다. Board·상품 상세는 `no-store`이고 홈 fetch에는 태그가 있지만 명시적 태그 무효화 사용은 확인되지 않았다. Board 목록 타입의 `data`와 실제 응답의 `boards`, `BoardPostList`의 데이터 존재 전제, 구형 `id/search`와 현재 `page` 계약이 어긋나는 지점은 기능 변경 시 주의한다. |
 | 중간 | **인증과 DB 연결 비용.** 보호 API는 서명 검사 외에 사용자 DB 읽기가 있고, `GET /api/user`는 상세 계정 조회와 최신 아바타 작업 조회를 추가한다. 로컬 refresh `Map`은 프로세스 재시작·수평 확장·Express 위임과 일관성이 맞지 않을 수 있다. Supabase 연결 수는 Next 인스턴스·Prisma 풀에, Lambda의 DB 동시 호출량은 큐 처리 동시성에 영향을 받는다. |
@@ -200,14 +204,86 @@ flowchart LR
 | 우선순위 | 정적 검토 결과 | 후속 변경에서의 기준 |
 | --- | --- | --- |
 | P0 | **결제 자격증명과 코인 충전.** `/api/pay`에 PortOne 자격증명이 하드코딩되어 있다. 현재 구현은 외부 결제 조회 결과의 금액을 비교하지만 결제 완료 상태, 본인 주문과의 결속, 중복 충전 방지가 확인되지 않는다. `PayDetail`에 외부 결제 식별자 유니크 제약도 확인되지 않는다. | 노출 가능 키를 교체하고 서버 비밀로 보관한다. 서버 생성 주문·사용자·외부 결제 ID·정산 상태를 검증한 뒤, 동일 결제의 적립이 DB 트랜잭션에서 한 번만 반영되도록 한다. |
-| P0 | **로그에 인증 정보와 개인정보.** `checkAuth`는 쿠키·헤더 access token을 출력한다. 프로필 SSR은 쿠키 객체를, 홈 SSR은 이메일 등 사용자 응답을, Kakao 경로는 OAuth 코드와 사용자 정보를 로그에 남긴다. | 토큰·쿠키·OAuth 코드·개인정보를 로그에서 제거한다. 해당 경로를 운영했다면 접근 권한·보존 로그·로그 노출 범위를 확인한다. |
-| P0 | **비밀번호 찾기 증명의 권한 범위.** `/api/find`는 이메일용으로 일반 access token과 같은 서명 경로를 사용한다. `createAccessToken`은 `purpose`를 포함하지 않고 `checkAuth`도 `type`으로 이를 구분하지 않는다. 이 증명이 유출되면 유효 기간 내 일반 보호 API에서 인증 정보로 처리될 수 있다. | 비밀번호 재설정은 일회용·목적 제한·만료가 있는 별도 증명으로 처리하고, 일반 API는 세션용 증명만 허용한다. |
-| P0 | **지원 종료된 Next.js 버전.** manifest와 lockfile 모두 14.2.14다. 공식 보안 공지의 App Router DoS 수정은 14.2.35에 들어갔으며 지원 정책상 14.x는 지원 종료 상태다. | 패치된 지원 버전으로 이전하고 로그인·모달·SSR·미들웨어 회귀를 확인한다. [공식 보안 공지](https://nextjs.org/blog/security-update-2025-12-11) · [지원 정책](https://nextjs.org/support-policy) |
+| P0 | **운영 로그의 개인정보.** 홈 SSR에 사용자 응답 전체를 출력하는 로그가 남아 있다. 현재 `checkAuth`, 프로필 SSR, Kakao 처리의 실행 코드에서는 이전에 지적한 토큰·쿠키·OAuth 코드 출력 지점을 확인하지 못했다. | 홈의 사용자 응답 로그를 제거하고 배포 환경에서 인증 정보와 개인정보가 로그에 남는지 점검한다. 이전 로그를 수집한 환경은 접근 권한과 보존 범위를 확인한다. |
+| 배포 확인 | **비밀번호 재설정.** 현재 `/api/find`는 재설정 토큰의 해시와 만료를 `AccountRecoveryRequest`에 기록하고, 재설정 API는 목적·만료·현재 비밀번호 지문을 확인해 토큰을 일회용으로 소모한다. | 배포 대상의 마이그레이션과 메일 설정으로 발송·재설정·재사용 거부를 확인한다. |
+| 배포 확인 | **운영 의존성 보안 감사.** Next.js 앱의 `npm audit --omit=dev` 결과가 49개에서 2개로 줄었다. Critical과 High는 각각 0개이며, `@babel/runtime`(Moderate)과 `formidable`(Low)이 남아 있다. | `sanitize-html` 2.18.2가 Node.js 22.12 이상을 요구한다. 배포 빌드와 실행 환경은 이 버전 요건을 충족해야 한다. |
 | P1 | **일반 업로드 검증과 소유권.** 일반 티켓은 로그인·길이·MIME 접두사를 제한하지만 파일 수·확장자 허용 목록·요청 제한이 보이지 않는다. 등록·수정은 전달받은 임시 키가 실제로 그 사용자에게 발급됐는지 확인하지 않는다. 레거시 R2 멀티파트 라우트도 활성이다. | 아바타처럼 사용자 소유 티켓·키·만료·완료 상태를 서버에서 연결한다. 픽셀·프레임·파일 수·라우트별 요청 한도와 레거시 경로의 노출 필요성을 검토한다. |
 | P1 | **세션과 OAuth 정책 분산.** 로그인 BFF·미들웨어 쿠키와 공통 쿠키 함수의 옵션이 다르다. 일반 Kakao 로그인 시작에는 세션에 묶인 `state` 사용이 보이지 않는다. 재인증 경로에는 서명된 목적별 `state`가 있다. `NEXT_PUBLIC_KAKAO_CLIENT_SECRET` 이름도 관리 대상이다. 로그인·복구·티켓·조회수에 대한 앱 레벨 요청 제한은 확인하지 못했다. | 쿠키 발급·회전·폐기 저장소를 일관화하고 일반 OAuth 왕복도 세션에 결속한다. 배포 번들·로그에 비밀이 포함되는지 확인하고 인증·업로드·공개 쓰기 경로의 남용 방어를 검증한다. |
 | 배포 확인 | **공개 스토리지와 DB 권한.** Pro 원본 보호는 S3 직접 접근, CloudFront behavior, 원본 OAC 접근 범위와 함께 검증해야 한다. Lambda의 service-role 키는 높은 권한이고 실제 Supabase RLS·테이블 grants·S3/IAM·SQS 외부 발행 권한은 저장소만으로 판단할 수 없다. 아바타 RPC는 마이그레이션에서 공개 권한을 회수하고 `service_role`에 실행을 허용한다. | `original/`·`temp/`의 공개 접근 차단, 파생·아바타만 공개, 웹·워커 역할과 큐 발행자 최소 권한, 운영 DB의 RLS/권한 설정을 확인한다. |
 
 근거 [결제 처리](src/app/api/pay/route.ts) · [계정 찾기](src/app/api/find/route.ts) · [JWT 검증](src/libs/server/auth.ts) · [Kakao OAuth](src/app/api/oauth/kakao/route.ts) · [Prisma 스키마](prisma/schema.prisma) · [아바타 RPC 권한](prisma/migrations/20261130120000_profile_image_management/migration.sql)
+
+### 2026-12-11 운영 의존성 패치
+
+| 기존 감사 결과 | 패키지와 의존 경로 |
+| --- | --- |
+| Critical 5 | `form-data`(Axios와 Firebase Admin), `tar`(bcrypt 설치), `fast-xml-parser`(Firebase Admin의 Cloud Storage), `protobufjs`(Firebase Firestore), `websocket-driver`(Firebase Realtime Database) |
+| High 22 | 운영·빌드 경로의 `axios`, `jws`, `nanoid`, `nodemailer`, `sharp`, `ws`, `immutable`, `picomatch`, `source-map-js`. bcrypt 설치 경로의 `@mapbox/node-pre-gyp`, `brace-expansion`, `minimatch`. 개발 기능 경로의 `@fastify/busboy`, `@grpc/grpc-js`, `node-forge`, `lodash`, `browserslist`, `svgo`, `wrangler`, `miniflare`, `undici`, `zod`. |
+
+`axios`, `bcrypt`, `jsonwebtoken`, `multer`, `nanoid`, `nodemailer`, `sharp`, `sass`, `sanitize-html`, `uuid`를 업데이트했다. 운영 라우트에서 참조하지 않는 Firebase·Quill과 Wrangler·번들 분석·SVG 변환 도구를 개발 의존성으로 이동했다. 감사 범위는 Next.js 앱의 운영 잠금 파일이며, 개발 의존성과 별도 배포되는 Lambda 패키지는 이 수치에 포함되지 않는다. Node.js 24.15.0에서 배포 빌드(정적 페이지 57/57)와 로그인·업로드·게시판 이미지 테스트 15개가 통과했다.
+
+### 2026-12-12 Lambda 운영 배포와 의존성 감사
+
+| 대상 | 배포·감사 결과 |
+| --- | --- |
+| main `image-resizer-function` | `nodejs22.x`·Linux ARM64용 패치 ZIP을 운영에 배포했다. S3 SDK **3.1189.0**, Supabase **2.105.4**, Sharp **0.35.6**을 포함한다. 기존 High 3개 패키지(`fast-xml-builder`, `ws`, `sharp`)를 제거하거나 업데이트했고, 배포한 잠금 파일의 `npm audit --omit=dev` 결과는 **0건**이다. AWS 배포 상태 `Active`·`Successful` 및 로컬 ZIP과 배포본의 SHA-256 일치를 확인했다. 기존 ZIP은 로컬에 롤백용으로 보관했다. |
+| DLQ `image-market-dlq` | 기존 배포 ZIP을 읽기 전용으로 감사했다. **Critical 0건·High 0건**이며 `fast-xml-parser`(Moderate), `@aws-sdk/xml-builder`(Low)가 남아 있다. DLQ 코드, 의존성, SQS 트리거 설정을 유지했다. |
+
+운영 main Lambda에 빈 이벤트를 보내 Node.js 22 ARM64에서 Sharp가 로드되는 것을 확인했다. 이어 전용 비공개 테스트 상품과 **800×500 PNG**로 SQS 형식의 이벤트를 Lambda에 직접 호출했다. 상품이 `READY`로 전환됐고 LQIP·대표색, S3 원본, **474×296** 및 **736×460** 파생 파일을 확인했다. Lambda가 임시 S3 객체를 삭제했고, 검증 후 테스트 DB 행과 나머지 테스트 S3 객체도 정리했다. [Lambda 패치·패키징 절차](.superpowers/sdd/2026-11-17-board-edit-and-deletion-policy/lambda-s3-cleanup-patch.md)
+
+이후 실제 운영 AWS·Supabase에 연결된 로컬 Next.js 프로덕션 웹에서 테스트 계정으로 PNG 한 장을 게시했다. 웹의 SQS 큐와 운영 main Lambda의 활성 트리거가 일치했고, 게시 직후 CloudWatch에서 정상 호출을 확인했다(KST 14:00:12, 요청 ID `f32c748d-3020-5f98-8d7e-171be733a349`). 상품은 `READY`로 전환됐고 S3 원본·474px·736px 이미지가 생성됐다. 브라우저 상품 상세에서 CloudFront의 736px 이미지가 로드되고 화면에 표시됐다. 검증 후 테스트 상품 한 건과 연결된 DB 행, 해당 상품의 S3 키 네 개가 모두 정리됐음을 확인했다.
+
+같은 웹 환경에서 게시판 테스트 글에 **800×500 PNG 한 장**을 첨부해 게시했다. SQS를 거쳐 운영 main Lambda가 처리했고, CloudWatch에서 정상 호출을 확인했다(KST 14:04:44, 요청 ID `9ea21e6b-377b-5a26-9948-7dfdef591516`). `BoardImage`가 `READY`로 전환됐고 S3 원본·474px·736px 파생 파일이 생성됐다. 브라우저에서 목록 대표 썸네일과 상세 첨부 이미지가 모두 CloudFront에서 로드되어 화면에 표시됐다. 검증 후 이번 테스트 게시글과 연결된 DB 행, 해당 이미지의 S3 키 네 개만 정리했으며 잔여 행과 객체가 없음을 확인했다.
+
+프로필 사진 변경도 같은 웹 환경에서 전용 테스트 계정으로 **640×400 PNG 한 장**을 업로드해 확인했다. SQS의 `PROCESS_PROFILE_IMAGE` 이벤트를 운영 main Lambda가 처리했고, CloudWatch 정상 호출(KST 14:12:54, 요청 ID `741467f9-20eb-5192-a351-046ffaff714a`), `UserAvatarJob`의 `COMPLETED` 전환과 새 사진 키 반영을 확인했다. 브라우저의 프로필 페이지와 상단 아바타에서 같은 CloudFront **256×256 WebP**가 로드되어 표시됐다. 검증 후 전용 테스트 계정, 아바타 처리·정리 기록과 관련 S3 객체만 정리했다. 기존 계정의 프로필 사진은 검증 전후 DB 값과 S3 객체를 대조해 그대로 보존됐음을 확인했다.
+
+이미지 처리 실패 경로도 운영에서 검증했다. 디코딩할 수 없는 파일을 사용한 비공개 테스트 상품 한 건의 메시지를 기존 소스 SQS 큐에 한 번 발행했다. CloudWatch에서 같은 메시지 ID `3984bc27-dc86-4fc3-9284-8fea232cb99d`의 최초 처리 1회와 재시도 2회가 모두 실패한 것을 확인했다. 이후 운영 DLQ Lambda가 메시지를 처리해 상품 상태를 `FAILED`로 기록했고, 임시 S3 파일을 삭제했다(KST 14:22:31 DLQ 완료 로그). Lambda와 SQS 운영 설정은 그대로 유지했다. 검증 후 테스트용 계정과 비공개 상품만 삭제하고, 관련 S3 객체와 버전이 남아 있지 않음을 확인했다.
+
+실패 후 작성자 복구는 별도로 `FAILED` 상태의 테스트 상품을 만들어 실제 웹에서 검증했다. 작성자가 상세 화면의 **이미지 다시 올리기**로 이동해 정상 PNG 한 장을 교체했다. 새 작업이 SQS를 거쳐 운영 main Lambda에서 처리됐고(KST 14:27:23, 요청 ID `310b40d9-e64c-555e-be97-234f3b2162f2`), **같은 상품 ID**가 `READY`로 전환됐다. S3 원본·474px·736px 생성과 임시 객체 삭제, 상세 화면에서 교체 이미지가 CloudFront를 통해 표시되는 것을 확인했다. 운영 설정은 변경하지 않았으며 이번 테스트 계정·상품·관련 DB 행과 S3 파일만 정리했다. 잔여 테스트 데이터를 확인해 모두 제거됐음을 검증했다.
+
+#### 이미지 처리 후속 검증
+
+- 게시판 작성자 복구를 실제 운영 AWS·Supabase에 연결된 로컬 프로덕션 웹에서 검증했다. 작성자가 `FAILED` 이미지를 편집 화면에서 새 PNG로 교체하자 같은 글의 새 `BoardImage`가 `PROCESSING`에서 `READY`로 전환됐다. 목록 썸네일과 상세 이미지가 CloudFront에서 로드됐으며, CloudWatch에서 업로드 직후 운영 main Lambda의 정상 호출을 확인했다(KST 15:21:39). 기존 실패 이미지 행이 제거됐고 편집 정리 작업이 `COMPLETED`였다. 검증 후 전용 계정·게시글·처리 기록과 관련 S3 객체 버전 및 삭제 마커만 정리했다.
+- 이미지 없는 게시글 생성 시 웹에서 SQS 발행을 건너뛴다. 첨부가 있는 글의 기존 메시지와 발행 실패 복구는 그대로 동작하며, main Lambda 후보는 이전에 큐에 들어간 빈 게시판 메시지도 정상 종료한다.
+- main과 DLQ Lambda 후보의 Node.js 22 회귀 검증 11건이 통과했다. 상품·게시판 중복 처리와 늦은 DLQ 처리에서 `READY` 이미지의 파생 파일이 보존됐고, 이전 DLQ 메시지가 새로 교체 중인 이미지 상태를 변경하지 않았다. 일반 AVIF 한 장씩으로 상품과 게시판 모두 `READY` 전환과 474px·736px AVIF 생성도 확인했다. S3와 Supabase 호출은 로컬 HTTP 모의 서버를 사용했다.
+- 웹 배포 빌드와 관련 Jest 19개가 통과했다. 로컬 `build/lambda/`의 두 Linux ARM64 ZIP은 AWS Dry Run을 통과했고, 운영 배포 후 AWS 해시와 ZIP 해시가 일치했다. 운영 웹의 새 Next.js 빌드 배포는 남아 있다.
+
+#### 중복 처리·AVIF 수정 운영 반영
+
+2026-12-12에 두 운영 ZIP을 백업한 뒤 DLQ → main 순으로 코드만 갱신했다. 두 함수의 `Active`·`Successful` 상태와 빈 SQS 배치 응답을 확인했다. 현재 `CodeSha256`은 main `VdehcFcRHSfgVmD6ZaLTmty8RbUoF97pjLSYrKaI0hQ=`, DLQ `rDuXR1zObf9BZkeMQLKyhssGZTuC1Uw0QxU8Inx3OEQ=`다.
+
+운영 AWS·Supabase에 연결된 로컬 프로덕션 웹에서 상품과 게시판에 AVIF를 한 장씩 올렸다. 두 이미지가 `READY`로 전환됐고 원본·474px·736px 객체의 `Content-Type`이 모두 `image/avif`였다. 상품 상세와 게시판 목록·상세에서 이미지가 표시됐다. CloudWatch에서 게시 직후 main Lambda 정상 호출을 확인했다(KST 15:33:05, 15:33:27). 같은 로컬 빌드에서 첨부 없는 게시글 등록과 `BoardImage` 행이 없는 것도 확인했다. SQS 발행 생략은 별도 라우트 테스트에서 검증했다. 검증 후 전용 계정·상품·게시글 두 건과 해당 이미지의 S3 키만 정리했다.
+
+배포 후 실패 경로도 다시 확인했다. 정상 이미지로 디코딩할 수 없는 전용 테스트 파일 한 건의 메시지 `4f80be5f-b65a-46e0-8800-5b3e198f4642`가 main에서 최초 한 번과 재시도 두 번 실패했다. DLQ가 KST 15:38:07에 처리 완료를 기록했고(`56a4b024-cfd0-5fdc-9391-d3b222293e44`), 상품 `FAILED` 전환과 임시 S3 객체 삭제를 확인했다. 테스트용 계정·상품과 관련 S3 버전·삭제 마커까지 정리해 잔여 데이터가 없음을 확인했다.
+
+#### Next.js 로컬 배포 모드 검증
+
+`npm run build`가 통과해 정적 페이지 57개를 모두 생성했다. 이어 `npm run start`로 실행한 로컬 프로덕션 웹에서 첨부 없는 테스트 게시글 한 건을 등록하고, 게시판 목록과 상세에 정상 표시되는 것을 확인했다. DB의 `BoardImage` 행은 **0건**이었다. 로컬 SQS 기록 서버에 대조 요청 한 건이 집계되는 것을 확인한 뒤, 게시글 등록 전후 카운터가 1로 유지돼 해당 게시글의 SQS 발행 요청은 **0건**이었음을 확인했다. 테스트 글과 전용 계정만 정리했다. 공개 웹 배포와 운영 설정 변경은 없었다.
+
+#### 운영 Lambda 롤백
+
+현재 배포 직전의 코드와 의존성을 담은 롤백 ZIP은 아래와 같다. `build/`는 `.gitignore`에 포함돼 ZIP은 Git에 올라가지 않는다. ZIP이 보관된 환경에서 저장소 루트를 기준으로 복구한다.
+
+| 함수 | 롤백 ZIP | AWS `CodeSha256` |
+| --- | --- | --- |
+| `image-resizer-function` | `build/lambda/rollback-image-resizer-function-d47a7708-c661-48dd-8b38-41a409db81ba.zip` | `GDP0X2QoEgdzRBK6JfLtDje4F4zYfg5dMazOrJFxqbg=` |
+| `image-market-dlq` | `build/lambda/rollback-image-market-dlq-f0a6a2f4-ee90-4586-b049-aa7182afbfdf.zip` | `uSgSUZmRBLNpjaoPXwezhaIqcColNLTAcDHSuSrJLbI=` |
+
+이전 보안 패치 전 main ZIP `build/lambda/rollback-image-resizer-fda6a6e5-ce3d-4f24-8fd2-ff52abdb2fcd.zip`은 역사적 백업이다. 이번 변경만 되돌릴 경우 위 표의 보안 패치 적용본을 사용한다.
+
+```powershell
+$functionName = 'image-resizer-function'
+$rollbackZip = 'build/lambda/rollback-image-resizer-function-d47a7708-c661-48dd-8b38-41a409db81ba.zip'
+$revision = aws lambda get-function-configuration --region ap-northeast-2 --function-name $functionName --query RevisionId --output text
+if ($LASTEXITCODE -ne 0) { throw 'Could not read current Lambda revision' }
+aws lambda update-function-code --region ap-northeast-2 --function-name $functionName --revision-id $revision --zip-file "fileb://$rollbackZip" --query '{Hash:CodeSha256,Update:LastUpdateStatus}'
+if ($LASTEXITCODE -ne 0) { throw 'Lambda rollback upload failed' }
+aws lambda wait function-updated-v2 --region ap-northeast-2 --function-name $functionName
+if ($LASTEXITCODE -ne 0) { throw 'Lambda rollback did not complete' }
+aws lambda get-function-configuration --region ap-northeast-2 --function-name $functionName --query '{State:State,Update:LastUpdateStatus,Hash:CodeSha256}'
+```
+
+DLQ를 복구할 때는 함수명과 ZIP 경로를 위 표의 DLQ 항목으로 바꾼다. 복구한 함수가 `Active`·`Successful`이고 `CodeSha256`이 표의 값과 일치하는지 확인한다. 이후 해당 Lambda에 빈 이벤트를 보내 초기화하고, 테스트 이미지로 처리 결과를 검증한다. [AWS CLI 코드 업데이트](https://docs.aws.amazon.com/cli/latest/reference/lambda/update-function-code.html) · [AWS CLI 배포 완료 대기](https://docs.aws.amazon.com/cli/latest/reference/lambda/wait/function-updated-v2.html)
 
 ## 7. 수치 기반 최적화
 

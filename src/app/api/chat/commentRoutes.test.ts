@@ -65,14 +65,20 @@ const cases = [
     countKey: 'commentsCount',
     targetType: 'PRODUCT_COMMENT',
     get: (req: NextRequest) =>
-      productCollection.GET(req, { params: { productId: '3' } }),
+      productCollection.GET(req, {
+        params: Promise.resolve({ productId: '3' })
+      }),
     post: (req: NextRequest) =>
-      productCollection.POST(req, { params: { productId: '3' } }),
+      productCollection.POST(req, {
+        params: Promise.resolve({ productId: '3' })
+      }),
     patch: (req: NextRequest, parentId = '3', commentId = '2') =>
-      productComment.PATCH(req, { params: { productId: parentId, commentId } }),
+      productComment.PATCH(req, {
+        params: Promise.resolve({ productId: parentId, commentId })
+      }),
     delete: (req: NextRequest) =>
       productComment.DELETE(req, {
-        params: { productId: '3', commentId: '2' }
+        params: Promise.resolve({ productId: '3', commentId: '2' })
       })
   },
   {
@@ -84,13 +90,17 @@ const cases = [
     countKey: 'commentCount',
     targetType: 'BOARD_COMMENT',
     get: (req: NextRequest) =>
-      boardCollection.GET(req, { params: { boardId: '3' } }),
+      boardCollection.GET(req, { params: Promise.resolve({ boardId: '3' }) }),
     post: (req: NextRequest) =>
-      boardCollection.POST(req, { params: { boardId: '3' } }),
+      boardCollection.POST(req, { params: Promise.resolve({ boardId: '3' }) }),
     patch: (req: NextRequest, parentId = '3', commentId = '2') =>
-      boardComment.PATCH(req, { params: { boardId: parentId, commentId } }),
+      boardComment.PATCH(req, {
+        params: Promise.resolve({ boardId: parentId, commentId })
+      }),
     delete: (req: NextRequest) =>
-      boardComment.DELETE(req, { params: { boardId: '3', commentId: '2' } })
+      boardComment.DELETE(req, {
+        params: Promise.resolve({ boardId: '3', commentId: '2' })
+      })
   }
 ] as const;
 

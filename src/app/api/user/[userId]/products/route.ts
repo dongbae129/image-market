@@ -3,9 +3,9 @@ import { checkActiveSession } from '@libs/server/userAccount';
 import { NextRequest, NextResponse } from 'next/server';
 
 type Props = {
-  params: {
+  params: Promise<{
     userId: string;
-  };
+  }>;
 };
 export const GET = async (req: NextRequest, { params }: Props) => {
   const pageParam = Number(req.nextUrl.searchParams.get('cursor'));

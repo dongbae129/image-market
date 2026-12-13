@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { getFetch } from '@libs/client/fetcher';
 import ProductEditor, {
@@ -14,12 +14,8 @@ type BoardResponse = {
 };
 type UserResponse = { ok: boolean; user?: { id: number } };
 
-export default function BoardSettingPage({
-  params
-}: {
-  params: { id: string };
-}) {
-  const boardId = params.id;
+export default function BoardSettingPage() {
+  const { id: boardId } = useParams<{ id: string }>();
   const router = useRouter();
   const { data: boardResponse, isLoading: boardLoading } =
     useQuery<BoardResponse>({

@@ -1,12 +1,12 @@
 import MasonryGrid from '@app/_components/MasonryFeed';
 import { parseSearch } from '@libs/search';
 
-export default function ProductPage({
+export default async function ProductPage({
   searchParams
 }: {
-  searchParams: { search?: string | string[] };
+  searchParams: Promise<{ search?: string | string[] }>;
 }) {
-  const search = parseSearch(searchParams.search);
+  const search = parseSearch((await searchParams).search);
   return (
     <main className="mx-auto max-w-[1440px] px-6 py-6">
       <h1 className="mb-4 text-xl font-semibold">

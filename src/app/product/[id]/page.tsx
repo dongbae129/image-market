@@ -39,9 +39,9 @@ export type ProductDetailType = {
   };
 */
 type Props = {
-  params: {
+  params: Promise<{
     id: string;
-  };
+  }>;
 };
 export default async function ProductDetail({ params }: Props) {
   const { id } = await params;

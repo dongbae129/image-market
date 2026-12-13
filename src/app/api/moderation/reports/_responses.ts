@@ -16,7 +16,7 @@ export function revalidateModerationVisibility() {
     'board-detail'
   ]) {
     try {
-      revalidateTag(tag);
+      revalidateTag(tag, { expire: 0 });
     } catch {
       console.error('Moderation cache invalidation failed', { tag });
     }

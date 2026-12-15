@@ -4,7 +4,7 @@ import './globals.css';
 // import HeadMenu from '@app/_components/headmenu';
 // import Script from 'next/script';
 // import MswProvider from '@mocks/MswProvider';
-import Header from '@app/board/_component/BoardHeader';
+import { LayoutHeader } from '@app/board/_component/BoardHeader';
 // import { ThemeProvider } from 'next-themes';
 
 export const metadata: Metadata = {
@@ -30,7 +30,7 @@ export default function RootLayout({ children, modal }: Props) {
         {/* <ThemeProvider attribute="class" defaultTheme="system" enableSystem> */}
         {/* <MswProvider> */}
         <ReactQueryProvider>
-          <Header />
+          <LayoutHeader />
           {/* <HeadMenu /> */}
           {children}
           {modal}

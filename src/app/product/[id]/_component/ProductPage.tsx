@@ -19,6 +19,7 @@ type ProductDetailType = {
 };
 type ProductPageProps = {
   id: string;
+  ownerEmail?: string;
 };
 
 const formatCount = (value?: number) =>
@@ -46,7 +47,7 @@ function ProductImageFailure({ product }: { product: Product }) {
   );
 }
 
-export default function ProductPage({ id }: ProductPageProps) {
+export default function ProductPage({ id, ownerEmail }: ProductPageProps) {
   const artworkRef = useRef<HTMLElement>(null);
   const detailsPanelRef = useRef<HTMLElement>(null);
   const trackedHitProductRef = useRef<string | undefined>(undefined);
@@ -121,7 +122,7 @@ export default function ProductPage({ id }: ProductPageProps) {
           ref={detailsPanelRef}
           style={detailsHeight ? { height: `${detailsHeight}px` } : undefined}
         >
-          <ProductInfo productId={id} data={data} />
+          <ProductInfo productId={id} data={data} ownerEmail={ownerEmail} />
           <div className="product-stats" aria-label="작품 반응 및 조회수">
             <span>
               <b aria-hidden="true">♡</b>

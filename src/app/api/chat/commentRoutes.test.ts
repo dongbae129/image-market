@@ -55,6 +55,43 @@ const request = (query = '', body?: unknown) =>
     json: async () => body
   }) as NextRequest;
 
+test('product preview returns one comment and resumes immediately after it', async () => {
+  const list = jest.mocked(client.chat.findMany);
+  jest.mocked(client.product.findFirst).mockResolvedValueOnce({ id: 3 } as never);
+  const row = (id: number) => ({
+    id,
+    productId: 3,
+    description: 'body',
+    createdAt,
+    userId: 7,
+    user: { name: 'Person', image: null, deletionStatus: 'ACTIVE' }
+  });
+  list.mockResolvedValueOnce([row(9), row(8)] as never);
+  const params = Promise.resolve({ productId: '3' });
+  const preview = await (
+    await productCollection.GET(request('?comment=0&preview=1'), { params })
+  ).json();
+  expect(preview.comments.map(({ id }: { id: number }) => id)).toEqual([9]);
+  expect(preview.nextCursor).toEqual(expect.any(String));
+  expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ take: 2 }));
+
+  jest.mocked(client.product.findFirst).mockResolvedValueOnce({ id: 3 } as never);
+  list.mockResolvedValueOnce([row(8)] as never);
+  const next = await (
+    await productCollection.GET(request(`?cursor=${preview.nextCursor}`), { params })
+  ).json();
+  expect(next.comments[0].id).toBe(8);
+  expect(next.nextCursor).toBeNull();
+  expect(list).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      take: 4,
+      where: expect.objectContaining({
+        OR: [{ createdAt: { lt: createdAt } }, { createdAt, id: { lt: 9 } }]
+      })
+    })
+  );
+});
+
 const cases = [
   {
     kind: 'product',

@@ -1,8 +1,7 @@
 import dayjs from 'dayjs';
 
-export const timeForToday = (value: Date) => {
-  const dNow = (): Date => dayjs().add(9, 'hour').toDate();
-  const today = dNow();
+export const timeForToday = (value: Date, now?: Date | number) => {
+  const today = dayjs(now).add(9, 'hour').toDate();
   const timeValue = new Date(value);
 
   // 분 단위 계산

@@ -1,4 +1,5 @@
 import { render, screen, within } from '@testing-library/react';
+import axios from 'axios';
 
 import {
   QueryClient,
@@ -25,6 +26,9 @@ jest.mock('@tanstack/react-query', () => ({
 }));
 jest.mock('next/router', () => ({
   useRouter: jest.fn()
+}));
+jest.mock('react-intersection-observer', () => ({
+  useInView: () => ({ ref: jest.fn(), inView: false })
 }));
 jest.mock('next/image', () => {
   const Img = ({ ...props }) => {
@@ -77,9 +81,11 @@ describe('ProductDetail', () => {
       );
     });
     afterEach(() => {
+      jest.restoreAllMocks();
       jest.resetAllMocks();
     });
-    it('offers edit and delete on the viewer’s comments and reporting on other comments', () => {
+    it('shows one comment until expanded and respects comment ownership', async () => {
+      const user = userEvent.setup();
       const queryClient = new QueryClient({
         defaultOptions: { queries: { staleTime: Infinity } }
       });
@@ -94,19 +100,27 @@ describe('ProductDetail', () => {
                 user: { name: 'AAA', image: null },
                 description: '내 댓글',
                 createdAt: '2026-11-26T10:00:00.000Z'
-              },
-              {
-                id: 2,
-                userId: 11,
-                user: { name: 'BBB', image: null },
-                description: '다른 댓글',
-                createdAt: '2026-11-26T09:00:00.000Z'
               }
             ],
-            nextCursor: null
+            nextCursor: 'older-comments'
           }
         ],
         pageParams: [0]
+      });
+      const get = jest.spyOn(axios, 'get').mockResolvedValue({
+        data: {
+          ok: true,
+          comments: [
+            {
+              id: 2,
+              userId: 11,
+              user: { name: 'BBB', image: null },
+              description: '다른 댓글',
+              createdAt: '2026-11-26T09:00:00.000Z'
+            }
+          ],
+          nextCursor: null
+        }
       });
 
       render(
@@ -115,7 +129,10 @@ describe('ProductDetail', () => {
         </QueryClientProvider>
       );
 
-      const [mine, another] = screen.getAllByRole('article');
+      const [mine] = screen.getAllByRole('article');
+      expect(screen.getAllByRole('article')).toHaveLength(1);
+      expect(screen.queryByText('다른 댓글')).toBeNull();
+      expect(get).not.toHaveBeenCalled();
       expect(within(mine).getByText('내 댓글')).toBeVisible();
       expect(
         within(mine).getByRole('button', { name: '댓글 수정' })
@@ -126,6 +143,13 @@ describe('ProductDetail', () => {
       expect(
         within(mine).queryByRole('button', { name: '댓글 신고' })
       ).toBeNull();
+      await user.click(screen.getByRole('button', { name: '댓글 더 보기' }));
+      await screen.findByText('다른 댓글');
+      expect(get).toHaveBeenCalledWith(
+        '/api/chat/product/5?comment=older-comments',
+        expect.anything()
+      );
+      const another = screen.getAllByRole('article')[1];
       expect(
         within(another).getByRole('button', { name: '댓글 신고' })
       ).toBeVisible();

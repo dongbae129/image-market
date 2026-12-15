@@ -38,12 +38,26 @@ export const commentQueryKey = (parent: CommentParent, parentId: string) =>
     ? (['getChats', Number(parentId)] as const)
     : (['board-comments', parentId] as const);
 
-export function useComments(parent: CommentParent, parentId: string) {
+export function commentListPath(
+  parent: CommentParent,
+  parentId: string,
+  pageParam: number | string,
+  previewFirstPage = false
+) {
+  const preview = previewFirstPage && pageParam === 0 ? '&preview=1' : '';
+  return `/api/chat/${parent}/${encodeURIComponent(parentId)}?comment=${encodeURIComponent(pageParam)}${preview}`;
+}
+
+export function useComments(
+  parent: CommentParent,
+  parentId: string,
+  previewFirstPage = false
+) {
   return useInfiniteQuery({
     queryKey: commentQueryKey(parent, parentId),
     queryFn: async ({ pageParam, signal }) => {
       const { data } = await axios.get<CommentPage>(
-        `/api/chat/${parent}/${parentId}?comment=${encodeURIComponent(pageParam)}`,
+        commentListPath(parent, parentId, pageParam, previewFirstPage),
         { signal }
       );
       if (!data.ok) throw new Error('댓글을 불러오지 못했습니다.');
@@ -51,7 +65,8 @@ export function useComments(parent: CommentParent, parentId: string) {
     },
     initialPageParam: 0 as number | string,
     getNextPageParam: (lastPage) => lastPage.nextCursor,
-    enabled: Boolean(parentId)
+    enabled: Boolean(parentId),
+    ...(previewFirstPage && { refetchOnMount: false })
   });
 }
 

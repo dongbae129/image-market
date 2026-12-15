@@ -7,6 +7,7 @@ import {
 } from '@tanstack/react-query';
 import { getUserServer } from '@app/_libs/getUserServer';
 import { getProducts } from '@app/_libs/getProducts';
+import Header from '@app/board/_component/BoardHeader';
 
 export const dynamic = 'force-dynamic';
 // import { useSelector } from 'react-redux';
@@ -39,14 +40,14 @@ export default async function Home() {
   if (initialQueryData?.pages?.[0]?.products) {
     ssrItemCount = initialQueryData.pages[0].products.length; // (e.g., 6)
   }
-  console.log(queryClient.getQueryData(['userInfo']), 'ssr user test');
   const dehydratedState = dehydrate(queryClient);
 
   return (
-    <div>
-      <HydrationBoundary state={dehydratedState}>
+    <HydrationBoundary state={dehydratedState}>
+      <Header />
+      <div>
         <Main ssrItemCount={ssrItemCount} />
-      </HydrationBoundary>
-    </div>
+      </div>
+    </HydrationBoundary>
   );
 }

@@ -48,8 +48,16 @@ model User {
   deletionJob             UserDeletionJob?
   avatarJobs              UserAvatarJob[]
   recoveryRequests        AccountRecoveryRequest[]
+  moderationAdmin         ModerationAdmin?
 
   @@index([deletionStatus, deletionScheduledAt])
+}
+
+model ModerationAdmin {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @unique
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model SocialUser {

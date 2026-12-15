@@ -16,6 +16,7 @@ jest.mock('@libs/server/client', () => ({
     $transaction: jest.fn(),
     $queryRaw: jest.fn(),
     chat: { findMany: jest.fn() },
+    moderationAdmin: { findUnique: jest.fn() },
     moderationReport: { findMany: jest.fn() }
   }
 }));
@@ -98,11 +99,13 @@ function makeRequest(method: string, body: unknown) {
 }
 
 describe('moderation report endpoints', () => {
-  const previous = process.env.MODERATION_ADMIN_USER_IDS;
-
   beforeEach(() => {
     jest.clearAllMocks();
-    process.env.MODERATION_ADMIN_USER_IDS = '99';
+    jest
+      .mocked(client.moderationAdmin.findUnique)
+      .mockImplementation(async ({ where }) =>
+        where.userId === 99 ? { id: 1, userId: 99, createdAt: now } : null
+      );
     jest.mocked(checkActiveSession).mockResolvedValue({
       checkError: false,
       sessionVersion: 0,
@@ -142,15 +145,7 @@ describe('moderation report endpoints', () => {
     );
   });
 
-  afterAll(() => {
-    if (previous === undefined) {
-      delete process.env.MODERATION_ADMIN_USER_IDS;
-    } else {
-      process.env.MODERATION_ADMIN_USER_IDS = previous;
-    }
-  });
-
-  it('denies report access to an active user outside the allowlist', async () => {
+  it('denies report access to an active user without DB permission', async () => {
     jest.mocked(checkActiveSession).mockResolvedValue({
       checkError: false,
       sessionVersion: 0,

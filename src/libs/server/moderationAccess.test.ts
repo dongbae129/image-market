@@ -1,36 +1,30 @@
+import client from '@libs/server/client';
 import { isModerationAdmin } from './moderationAccess';
 
-describe('moderation administrator allowlist', () => {
-  const previous = process.env.MODERATION_ADMIN_USER_IDS;
+jest.mock('@libs/server/client', () => ({
+  __esModule: true,
+  default: { moderationAdmin: { findUnique: jest.fn() } }
+}));
 
-  afterAll(() => {
-    if (previous === undefined) {
-      delete process.env.MODERATION_ADMIN_USER_IDS;
-    } else {
-      process.env.MODERATION_ADMIN_USER_IDS = previous;
-    }
-  });
+beforeEach(() => jest.clearAllMocks());
 
-  it('allows only listed Prisma user IDs', () => {
-    process.env.MODERATION_ADMIN_USER_IDS = ' 17, 38 ';
+test('reads current moderator grants from the database', async () => {
+  const findGrant = jest.mocked(client.moderationAdmin.findUnique);
+  findGrant.mockResolvedValueOnce({ id: 1, userId: 17, createdAt: new Date(0) });
+  findGrant.mockResolvedValueOnce(null);
 
-    expect(isModerationAdmin(17)).toBe(true);
-    expect(isModerationAdmin(38)).toBe(true);
-    expect(isModerationAdmin(1)).toBe(false);
-  });
-
-  it.each(['', '17,', '17,1e2', '17,2147483648', '17,-1'])(
-    'fails closed for an invalid allowlist (%s)',
-    (setting) => {
-      process.env.MODERATION_ADMIN_USER_IDS = setting;
-
-      expect(isModerationAdmin(17)).toBe(false);
-    }
-  );
-
-  it('fails closed when the setting is absent', () => {
-    delete process.env.MODERATION_ADMIN_USER_IDS;
-
-    expect(isModerationAdmin(17)).toBe(false);
+  await expect(isModerationAdmin(17)).resolves.toBe(true);
+  await expect(isModerationAdmin(17)).resolves.toBe(false);
+  expect(findGrant).toHaveBeenCalledWith({
+    where: { userId: 17 },
+    select: { userId: true }
   });
 });
+
+test.each([0, -1, 1.5, 2_147_483_648])(
+  'rejects invalid user ID %s before querying the database',
+  async (id) => {
+    await expect(isModerationAdmin(id)).resolves.toBe(false);
+    expect(client.moderationAdmin.findUnique).not.toHaveBeenCalled();
+  }
+);

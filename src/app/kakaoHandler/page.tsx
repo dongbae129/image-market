@@ -120,7 +120,7 @@ const KakaoHandler: NextPage = () => {
         window.alert(message ?? '카카오 로그인을 완료하지 못했습니다.');
         router.replace('/signin');
       });
-  }, []);
+  }, [dispatch, queryClient, router]);
 
   if (!linkProof) return <div>카톡 로그인중</div>;
 

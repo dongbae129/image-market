@@ -5,37 +5,61 @@ import {
   QueryClient
 } from '@tanstack/react-query';
 import { notFound } from 'next/navigation';
+import { getUserServer } from '@app/_libs/getUserServer';
+import Header from '@app/board/_component/BoardHeader';
+import {
+  getBoardsServer,
+  profileBoardsKey
+} from '@app/board/_lib/getBoardsServer';
 import { getUserProducts } from '@app/profile/_lib/getUserProducts';
 import ProfilePage from '@app/profile/_component/ProfilePage';
 import { getUserInfo } from '@app/profile/_lib/getUserInfo';
-import { cookies } from 'next/headers';
 
 type Props = {
   params: Promise<{
     name: string;
   }>;
+  searchParams: Promise<{ tab?: string | string[]; page?: string | string[] }>;
 };
 export interface GetProductsResponse {
   // ok: boolean;
   products: Product[];
 }
-export default async function MyProducts({ params }: Props) {
+export default async function MyProducts({ params, searchParams }: Props) {
   const { name } = await params;
   if (!/^\d+$/.test(name) || Number(name) <= 0 || Number(name) > 2_147_483_647)
     notFound();
+  const { tab, page } = await searchParams;
+  const activeTab = Array.isArray(tab) ? tab[0] : tab;
+  const requestedPage = Number(Array.isArray(page) ? page[0] : page);
+  const pageNumber =
+    Number.isSafeInteger(requestedPage) && requestedPage > 0
+      ? requestedPage
+      : 1;
+  const boardPage = activeTab === 'boards' ? pageNumber : undefined;
   await cookies();
   const queryClient = new QueryClient();
-  await Promise.all([
-    queryClient.prefetchInfiniteQuery({
-      queryKey: ['userProducts', name],
-      queryFn: ({ pageParam = 0 }) => getUserProducts(name, pageParam),
-      initialPageParam: 0
-    }),
-    queryClient.prefetchQuery({
-      queryKey: ['userInfo', name],
-      queryFn: () => getUserInfo(name)
-    })
+  const [profileResult, currentUser] = await Promise.all([
+    getUserInfo(name).catch(() => null),
+    getUserServer().catch(() => undefined),
+    boardPage === undefined
+      ? queryClient.prefetchInfiniteQuery({
+          queryKey: ['userProducts', name],
+          queryFn: ({ pageParam = 0 }) => getUserProducts(name, pageParam),
+          initialPageParam: 0
+        })
+      : queryClient.prefetchQuery({
+          queryKey: profileBoardsKey(name, boardPage),
+          queryFn: ({ signal }) =>
+            getBoardsServer(boardPage, name, undefined, signal)
+        })
   ]);
+  if (profileResult) {
+    queryClient.setQueryData(['userInfo', name], profileResult.profile);
+  }
+  const viewer = currentUser?.ok ? currentUser.user : null;
+  const headerUser =
+    currentUser && (viewer ? { id: viewer.id, image: viewer.image } : null);
 
   // await queryClient.prefetchInfiniteQuery({
   //   queryKey: ['userProducts', name],
@@ -67,11 +91,19 @@ export default async function MyProducts({ params }: Props) {
   }
   const dehydratedState = dehydrate(queryClient);
   return (
-    <div>
-      <HydrationBoundary state={dehydratedState}>
-        <ProfilePage ssrItemCount={ssrItemCount} name={name} />
-      </HydrationBoundary>
-    </div>
+    <>
+      <Header initialUser={headerUser} />
+      <div>
+        <HydrationBoundary state={dehydratedState}>
+          <ProfilePage
+            ssrItemCount={ssrItemCount}
+            name={name}
+            boardPage={boardPage}
+            ownerEmail={profileResult?.ownerEmail}
+          />
+        </HydrationBoundary>
+      </div>
+    </>
   );
   // const countRef = useRef<HTMLDivElement>(null);
   // const [divWidth, setDivWidth] = useState(0);

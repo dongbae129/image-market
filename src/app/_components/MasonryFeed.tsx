@@ -1,7 +1,14 @@
 'use client';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useInView } from 'react-intersection-observer';
-import { useEffect, useRef, useState, useMemo } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useMemo
+} from 'react';
 import { useWindowVirtualizer } from '@tanstack/react-virtual'; // 가상화 훅 추가
 import { getProducts } from '@app/_libs/getProducts';
 import ProductProBadge from './ProductProBadge';
@@ -52,10 +59,12 @@ function calculateOptimalLayout(containerWidth: number) {
 
 export default function MasonryGrid({
   ssrItemCount = 0,
-  search
+  search,
+  initialSearchPage
 }: {
   ssrItemCount?: number;
   search?: string;
+  initialSearchPage?: ProductPage;
 }) {
   const { ref: inViewRef, inView } = useInView({ threshold: 0.5 });
   const containerRef = useRef<HTMLDivElement>(null);
@@ -98,6 +107,10 @@ export default function MasonryGrid({
       return response.json();
     },
     initialPageParam: 0 as number | string,
+    ...(initialSearchPage && {
+      initialData: { pages: [initialSearchPage], pageParams: [0] }
+    }),
+    ...(search && { staleTime: 30_000 }),
     getNextPageParam: (lastPage) => {
       if (search) return lastPage.nextCursor ?? undefined;
       return lastPage.products.length >= 6
@@ -113,25 +126,28 @@ export default function MasonryGrid({
     }
   }, [inView, hasNextPage, isFetchingNextPage, isError, fetchNextPage]);
 
+  const updateLayoutParams = useCallback(() => {
+    if (!containerRef.current) return;
+    const params = calculateOptimalLayout(containerRef.current.offsetWidth);
+    setLayoutParams((previous) =>
+      params.columnWidth === previous.columnWidth &&
+      params.columnCount === previous.columnCount
+        ? previous
+        : params
+    );
+  }, []);
+
+  // Client-side search navigation does not rerun the document's early script.
+  useLayoutEffect(() => {
+    if (!search || !ssrItemCount) return;
+    updateLayoutParams();
+    setIsHydrated(true);
+  }, [search, ssrItemCount, updateLayoutParams]);
+
   // Hydration 및 리사이즈 이벤트
   useEffect(() => {
     setIsHydrated(true);
     let debounceTimer: ReturnType<typeof setTimeout> | undefined;
-
-    const updateLayoutParams = () => {
-      if (containerRef.current) {
-        const params = calculateOptimalLayout(containerRef.current.offsetWidth);
-        setLayoutParams((prevParams) => {
-          if (
-            params.columnWidth !== prevParams.columnWidth ||
-            params.columnCount !== prevParams.columnCount
-          ) {
-            return params;
-          }
-          return prevParams;
-        });
-      }
-    };
 
     const handleResize = () => {
       clearTimeout(debounceTimer);
@@ -150,7 +166,7 @@ export default function MasonryGrid({
       clearTimeout(debounceTimer);
       clearTimeout(transitionTimer);
     };
-  }, []);
+  }, [updateLayoutParams]);
 
   // 전체 데이터 플랫화
   const allItems = useMemo(

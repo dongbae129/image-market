@@ -24,18 +24,24 @@ function ProductChat({ data, totalCount }: ProductChatProps) {
   });
   const {
     data: chats,
+    dataUpdatedAt,
     fetchNextPage,
     hasNextPage,
     isFetching,
     isFetchingNextPage,
     status
-  } = useComments('product', productId);
+  } = useComments('product', productId, true);
   const comments = chats?.pages.flatMap((page) => page.comments) ?? [];
-  const canExpand = (totalCount ?? comments.length) > 2;
+  const visibleComments = expanded ? comments : comments.slice(0, 1);
+  const canExpand =
+    expanded ||
+    hasNextPage ||
+    (chats ? comments.length : (totalCount ?? 0)) > 1;
+  const onlyFirstPage = chats?.pages.length === 1;
 
   useEffect(() => {
     if (
-      inView &&
+      (inView || onlyFirstPage) &&
       expanded &&
       hasNextPage &&
       !isFetching &&
@@ -43,7 +49,15 @@ function ProductChat({ data, totalCount }: ProductChatProps) {
     ) {
       void fetchNextPage({ cancelRefetch: false });
     }
-  }, [inView, expanded, fetchNextPage, hasNextPage, isFetching, status]);
+  }, [
+    inView,
+    onlyFirstPage,
+    expanded,
+    fetchNextPage,
+    hasNextPage,
+    isFetching,
+    status
+  ]);
 
   return (
     <section className="product-chat">
@@ -84,12 +98,11 @@ function ProductChat({ data, totalCount }: ProductChatProps) {
           </div>
         ) : (
           <>
-            {comments.map((comment, index) => (
+            {visibleComments.map((comment) => (
               <article
                 className="product-comment"
                 data-testid="chat"
                 key={comment.id}
-                hidden={!expanded && index > 1}
               >
                 <span className="product-comment-avatar" aria-hidden="true">
                   {comment.user?.image ? (
@@ -110,7 +123,9 @@ function ProductChat({ data, totalCount }: ProductChatProps) {
                   >
                     <p>{comment.description}</p>
                   </CommentContent>
-                  <small>{timeForToday(new Date(comment.createdAt))}</small>
+                  <small>
+                    {timeForToday(new Date(comment.createdAt), dataUpdatedAt)}
+                  </small>
                 </div>
               </article>
             ))}
@@ -120,14 +135,16 @@ function ProductChat({ data, totalCount }: ProductChatProps) {
           </>
         )}
 
-        <div
-          ref={inViewRef}
-          className={`product-comments-sentinel${isFetchingNextPage ? ' is-loading' : ''}`}
-          role={isFetchingNextPage ? 'status' : undefined}
-          aria-label={isFetchingNextPage ? '댓글을 불러오는 중' : undefined}
-        >
-          {isFetchingNextPage && <Spinner />}
-        </div>
+        {expanded && (
+          <div
+            ref={inViewRef}
+            className={`product-comments-sentinel${isFetchingNextPage ? ' is-loading' : ''}`}
+            role={isFetchingNextPage ? 'status' : undefined}
+            aria-label={isFetchingNextPage ? '댓글을 불러오는 중' : undefined}
+          >
+            {isFetchingNextPage && <Spinner />}
+          </div>
+        )}
       </div>
     </section>
   );

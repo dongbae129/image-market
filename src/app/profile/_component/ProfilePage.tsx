@@ -1,5 +1,3 @@
-'use client';
-
 // import UserCard from '@app/_components/userCard';
 // import UserMasnoryProducts from '@app/profile/_component/UserMasnoryProducts';
 
@@ -29,21 +27,24 @@ import UserInfo from '@app/profile/_component/UserInfo';
 import UserMasnoryProducts from '@app/profile/_component/UserMasnoryProducts';
 import ProfileBoards from './ProfileBoards';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
 
 type ProfileProps = {
   ssrItemCount: number;
   name: string;
+  boardPage?: number;
+  ownerEmail?: string;
 };
-export default function ProfilePage({ ssrItemCount, name }: ProfileProps) {
-  const params = useSearchParams();
-  const boardTab = params.get('tab') === 'boards';
-  const page = Number(params.get('page'));
-  const boardPage = Number.isSafeInteger(page) && page > 0 ? page : 1;
+export default function ProfilePage({
+  ssrItemCount,
+  name,
+  boardPage,
+  ownerEmail
+}: ProfileProps) {
+  const boardTab = boardPage !== undefined;
 
   return (
     <main className="min-h-screen text-slate-800 px-4 md:px-8 lg:px-12 py-10">
-      <UserInfo name={name} />
+      <UserInfo name={name} ownerEmail={ownerEmail} />
       <section className="mt-8">
         <nav
           aria-label="프로필 콘텐츠"

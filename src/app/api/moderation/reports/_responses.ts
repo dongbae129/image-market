@@ -51,7 +51,7 @@ export async function moderationResponse(
     if (auth.checkError || !isModerationId(userId)) {
       return moderationJson({ error: 'UNAUTHORIZED' }, 401);
     }
-    if (adminRequired && !isModerationAdmin(userId)) {
+    if (adminRequired && !(await isModerationAdmin(userId))) {
       return moderationJson({ error: 'FORBIDDEN' }, 403);
     }
     return await handler(userId);

@@ -46,7 +46,6 @@ const PaymentWay = ({ payproduct }: PaymentWayProps) => {
     document.head.appendChild(jquery);
     document.head.appendChild(iamport);
     return () => {
-      console.log(pay, '사라집니다~');
       document.head.removeChild(jquery);
       document.head.removeChild(iamport);
     };

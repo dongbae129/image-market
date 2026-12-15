@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import BoardHeader from './BoardHeader';
+import BoardHeader, { LayoutHeader } from './BoardHeader';
 import { useCurrentUser } from '@libs/client/useCurrentUser';
 
 const mockPush = jest.fn();
@@ -7,6 +7,7 @@ let mockPathname = '/';
 let mockSearchParams = new URLSearchParams();
 jest.mock('next/navigation', () => ({
   usePathname: () => mockPathname,
+  useSelectedLayoutSegments: () => mockPathname.split('/').filter(Boolean),
   useSearchParams: () => mockSearchParams,
   useRouter: () => ({ push: mockPush })
 }));
@@ -61,6 +62,34 @@ test('shows the shared default avatar and the sign-in link to a guest', () => {
     'src',
     '/localimages/default-avatar.svg'
   );
+});
+
+test('leaves the profile header to the profile page and keeps it on settings', () => {
+  currentUser.mockReturnValue({ data: null } as ReturnType<
+    typeof useCurrentUser
+  >);
+  mockPathname = '/profile/17';
+  const { rerender } = render(<LayoutHeader />);
+  expect(screen.queryByRole('banner')).not.toBeInTheDocument();
+  mockPathname = '/profile/settings';
+  rerender(<LayoutHeader />);
+  expect(screen.getByRole('banner')).toBeInTheDocument();
+});
+
+test('keeps purchases and report management out of the shared header', () => {
+  currentUser.mockReturnValue({
+    data: { ok: true, canModerate: true, user: { id: 17, image: null } }
+  } as ReturnType<typeof useCurrentUser>);
+  render(<BoardHeader />);
+  expect(
+    screen.queryByRole('link', { name: '구매 내역' })
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('link', { name: '신고 관리' })
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole('link', { name: '댓글 신고 내역' })
+  ).toBeInTheDocument();
 });
 
 test('submits the Feen search without changing literal plus and ampersand characters', () => {

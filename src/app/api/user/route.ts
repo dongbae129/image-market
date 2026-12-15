@@ -36,16 +36,19 @@ export const GET = async () => {
       );
     }
 
-    const avatarJob = await client.userAvatarJob.findUnique({
-      where: {
-        userId_revision: { userId: user.id, revision: user.avatarRevision }
-      },
-      select: { id: true, status: true }
-    });
+    const [avatarJob, canModerate] = await Promise.all([
+      client.userAvatarJob.findUnique({
+        where: {
+          userId_revision: { userId: user.id, revision: user.avatarRevision }
+        },
+        select: { id: true, status: true }
+      }),
+      isModerationAdmin(user.id)
+    ]);
     return NextResponse.json(
       {
         ok: true,
-        canModerate: isModerationAdmin(user.id),
+        canModerate,
         deletionGracePeriodMs: DELETION_GRACE_PERIOD_MS,
         user: {
           id: user.id,

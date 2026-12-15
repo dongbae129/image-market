@@ -37,6 +37,7 @@ export default async function MyProducts({ params, searchParams }: Props) {
       ? requestedPage
       : 1;
   const boardPage = activeTab === 'boards' ? pageNumber : undefined;
+  await cookies();
   const queryClient = new QueryClient();
   const [profileResult, currentUser] = await Promise.all([
     getUserInfo(name).catch(() => null),

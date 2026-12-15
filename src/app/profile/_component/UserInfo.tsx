@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 type Props = {
   name: string;
+  ownerEmail?: User['email'];
 };
 type ProfileUser = Pick<
   User,
@@ -17,7 +18,7 @@ type UserResponse = {
   ok: boolean;
   user: ProfileUser;
 };
-export default function UserInfo({ name }: Props) {
+export default function UserInfo({ name, ownerEmail }: Props) {
   const tags = ['이건', '나중에', '테스트', '할게'];
   const { data: currentUser } = useCurrentUser();
 
@@ -34,6 +35,7 @@ export default function UserInfo({ name }: Props) {
       ? currentUser.user
       : undefined;
   const profile = owner ?? data.user;
+  const email = currentUser === undefined ? ownerEmail : owner?.email;
   return (
     <section className="flex flex-col items-center text-center pb-10 border-b border-slate-200/80">
       {/* 프로필 이미지 */}
@@ -50,9 +52,7 @@ export default function UserInfo({ name }: Props) {
         <h1 className="text-xl font-bold tracking-tight text-slate-900">
           {profile.name}
         </h1>
-        {owner?.email && (
-          <p className="text-xs text-slate-400 font-mono">{owner.email}</p>
-        )}
+        {email && <p className="text-xs text-slate-400 font-mono">{email}</p>}
       </div>
 
       {/* 태그 리스트 */}

@@ -39,6 +39,9 @@ export const getBoardsServer = async (
 export const boardListKey = (filters: BoardFilters) =>
   ['boards', filters] as const;
 
+export const profileBoardsKey = (userId: string, page: number) =>
+  ['boards', { userId, page }] as const;
+
 // import { QueryFunction } from "@tanstack/query-core";
 // import { Post } from "@/model/Post";
 // import { cookies } from "next/headers";

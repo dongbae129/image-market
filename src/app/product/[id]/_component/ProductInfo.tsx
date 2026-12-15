@@ -29,8 +29,13 @@ export type ProductDetailType = {
 type ProductInfoProps = {
   productId: string;
   data?: ProductDetailType;
+  ownerEmail?: string;
 };
-function ProductInfo({ productId, data: initialData }: ProductInfoProps) {
+function ProductInfo({
+  productId,
+  data: initialData,
+  ownerEmail
+}: ProductInfoProps) {
   const [modalOpen, setModalOpen] = useState(false);
   const { register } = useForm();
   const { data: queryData } = useQuery<ProductDetailType>({
@@ -45,6 +50,12 @@ function ProductInfo({ productId, data: initialData }: ProductInfoProps) {
   const { data: currentUserData } = useCurrentUser();
   const currentUser = currentUserData?.ok ? currentUserData.user : undefined;
   const canManage = Boolean(product && currentUser?.id === product.userId);
+  const email =
+    currentUserData === undefined
+      ? ownerEmail
+      : canManage
+        ? currentUser?.email
+        : undefined;
   const onClickDelete = () => setModalOpen((prev) => !prev);
   return (
     <>
@@ -58,10 +69,7 @@ function ProductInfo({ productId, data: initialData }: ProductInfoProps) {
       {product && (
         <>
           <div className="productInfo">
-            <UserImage
-              user={product.user}
-              email={canManage ? currentUser?.email : undefined}
-            />
+            <UserImage user={product.user} email={email} />
             <ProductBtnModifty
               onClickDelete={onClickDelete}
               productId={productId}

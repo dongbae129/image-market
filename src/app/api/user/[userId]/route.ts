@@ -9,9 +9,9 @@ import {
 import { NextRequest, NextResponse } from 'next/server';
 
 type Props = {
-  params: {
+  params: Promise<{
     userId: string;
-  };
+  }>;
 };
 
 const parseUserId = (value: string) => {
@@ -20,7 +20,7 @@ const parseUserId = (value: string) => {
 };
 
 export const GET = async (_request: NextRequest, { params }: Props) => {
-  const userId = parseUserId(params.userId);
+  const userId = parseUserId((await params).userId);
   if (!userId) {
     return NextResponse.json(
       { ok: false, message: 'invalid user' },
@@ -98,7 +98,7 @@ export const GET = async (_request: NextRequest, { params }: Props) => {
 };
 
 export const PUT = async (request: NextRequest, { params }: Props) => {
-  const userId = parseUserId(params.userId);
+  const userId = parseUserId((await params).userId);
   if (!userId) {
     return NextResponse.json(
       { ok: false, message: 'invalid user' },

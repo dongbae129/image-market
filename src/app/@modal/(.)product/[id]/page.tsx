@@ -21,8 +21,7 @@ import { useInView } from 'react-intersection-observer';
 
 export default function IntercetProductPage() {
   const [isCommentSheetOpen, setIsCommentSheetOpen] = useState(false);
-  const { id } = useParams();
-  const productId = id.toString();
+  const { id: productId = '' } = useParams<{ id?: string }>();
   const { ref: inViewRef, inView } = useInView({
     threshold: 0.5,
     skip: !isCommentSheetOpen
@@ -31,8 +30,9 @@ export default function IntercetProductPage() {
   const closeSheetButton = useRef<HTMLButtonElement>(null);
 
   const { data } = useQuery({
-    queryKey: ['product', +id],
-    queryFn: () => getProduct(productId)
+    queryKey: ['product', Number(productId)],
+    queryFn: () => getProduct(productId),
+    enabled: Boolean(productId)
   });
   const { data: currentUser } = useCurrentUser();
   const viewerId = currentUser?.ok ? currentUser.user?.id : undefined;

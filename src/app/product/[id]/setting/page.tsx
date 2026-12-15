@@ -1,17 +1,13 @@
 'use client';
+import { useParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import ProductEditor from '@app/upload/_component/ProductEditor';
 import { ProductDetailType } from '@app/product/[id]/page';
 import { getProduct } from '@app/product/[id]/_lib/getProduct';
 
-type SettingProps = {
-  params: {
-    id: string;
-  };
-};
-const ProductSetting = ({ params }: SettingProps) => {
-  const productId = params.id;
+const ProductSetting = () => {
+  const { id: productId } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
   const queryKey = ['product', productId] as const;
 

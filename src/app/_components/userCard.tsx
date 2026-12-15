@@ -6,9 +6,21 @@ import { useCurrentUser } from '@libs/client/useCurrentUser';
 import { profileAvatarSrc } from '@libs/profileAvatar';
 
 const UserCard = () => {
-  const { data } = useCurrentUser();
+  const { data, isPending, isError } = useCurrentUser();
   const logout = useLogout();
   const user = data?.ok ? data.user : undefined;
+
+  if (data === undefined && (isPending || isError)) {
+    return (
+      <div
+        className="flex h-full items-center justify-center text-sm text-slate-500"
+        role="status"
+      >
+        {isError ? '계정 정보를 불러오지 못했습니다.' : '계정 확인 중'}
+      </div>
+    );
+  }
+
   if (user) {
     return (
       <div className="space-y-4">

@@ -7,7 +7,7 @@ import {
 } from '@libs/server/productEntitlements';
 import { NextRequest, NextResponse } from 'next/server';
 
-type Props = { params: { productId: string } };
+type Props = { params: Promise<{ productId: string }> };
 
 const parseIds = (productId: string, rawVersionId: string | null) => {
   const id = Number(productId);
@@ -55,7 +55,7 @@ export async function GET(request: NextRequest, { params }: Props) {
   }
 
   const ids = parseIds(
-    params.productId,
+    (await params).productId,
     request.nextUrl.searchParams.get('productVersionId')
   );
   if (!ids) {
@@ -85,7 +85,7 @@ export async function POST(request: NextRequest, { params }: Props) {
     );
   }
 
-  const productId = Number(params.productId);
+  const productId = Number((await params).productId);
   if (!Number.isInteger(productId) || productId <= 0) {
     return NextResponse.json(
       { ok: false, message: '상품 정보가 올바르지 않습니다.' },

@@ -20,29 +20,20 @@ export interface RestoreResponse {
 }
 export const getUserServer = async (): Promise<UserResponse | null> => {
   const token = await cookies();
-  const accesToken = token.get('accessToken')?.value;
+  const accessToken = token.get('accessToken')?.value;
   const refreshToken = token.get('refreshToken')?.value;
-  if (!accesToken && !refreshToken) {
+  if (!accessToken) {
+    if (refreshToken) throw new Error('Session restoration is pending');
     return null;
   }
-  try {
-    const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/user`, {
-      next: {
-        tags: ['userInfo']
-      },
-      headers: {
-        Authorization: `Bearer ${accesToken}`
-      },
-      credentials: 'include'
-    });
-    if (res.ok) {
-      return await res.json();
-    }
 
-    // 3. 여기서 401이 나면 진짜로 권한이 박탈당한 것 (강제 로그아웃 대상)
-    return { ok: false, message: 'Unauthorized or token expired' };
-  } catch (error) {
-    console.error(error);
-    return { ok: false, message: 'Server error' };
-  }
+  const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/user`, {
+    cache: 'no-store',
+    headers: { Authorization: `Bearer ${accessToken}` }
+  });
+  if (res.ok) return res.json();
+
+  if ([403, 404, 423].includes(res.status)) return null;
+  if (res.status === 401 && !refreshToken) return null;
+  throw new Error(`Unable to resolve the session (${res.status})`);
 };

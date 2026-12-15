@@ -1,10 +1,13 @@
 {
   "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "plugins": [{ "name": "next" }]
+  },
   "include": [
     "next-env.d.ts",
     "env.d.ts",
     ".next/types/**/*.ts",
-    "src/middleware.ts",
+    "src/proxy.ts",
     "src/instrumentation.ts",
     "src/app/**/page.tsx",
     "src/app/**/layout.tsx",

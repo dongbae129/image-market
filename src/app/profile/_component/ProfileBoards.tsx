@@ -6,7 +6,8 @@ import BoardPostCard from '@app/board/_component/BoardPostCard';
 import { Pagination } from '@app/board/_component/Pagination';
 import {
   boardCoverPollInterval,
-  getBoardsServer
+  getBoardsServer,
+  profileBoardsKey
 } from '@app/board/_lib/getBoardsServer';
 import { useCurrentUser } from '@libs/client/useCurrentUser';
 
@@ -19,9 +20,10 @@ export default function ProfileBoards({
 }) {
   const { data: currentUser } = useCurrentUser();
   const isOwner = currentUser?.ok && currentUser.user?.id === Number(userId);
-  const { data, isError, refetch } = useQuery({
-    queryKey: ['boards', { userId, page }],
+  const { data, dataUpdatedAt, isError, refetch } = useQuery({
+    queryKey: profileBoardsKey(userId, page),
     queryFn: () => getBoardsServer(page, userId),
+    staleTime: 5_000,
     refetchInterval: (query) => boardCoverPollInterval(query.state.data)
   });
 
@@ -61,7 +63,12 @@ export default function ProfileBoards({
     <div className="mx-auto max-w-4xl space-y-3">
       {data.boards.length ? (
         data.boards.map((post) => (
-          <BoardPostCard key={post.id} post={post} canEdit={isOwner} />
+          <BoardPostCard
+            key={post.id}
+            post={post}
+            canEdit={isOwner}
+            referenceTime={dataUpdatedAt}
+          />
         ))
       ) : (
         <p className="py-6 text-sm text-slate-600">표시할 게시글이 없습니다.</p>

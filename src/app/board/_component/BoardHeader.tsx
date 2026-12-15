@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSelectedLayoutSegments } from 'next/navigation';
 import { Gem, Upload, Bell } from 'lucide-react';
 import SearchBox from '@components/SearchInput';
 import ThemeToggle from '@components/themeToggle';
@@ -9,10 +9,29 @@ import { useCurrentUser } from '@libs/client/useCurrentUser';
 import { profileAvatarSrc } from '@libs/profileAvatar';
 import { Suspense } from 'react';
 
-export default function Header() {
+export function LayoutHeader() {
+  const [section, profileId, child] = useSelectedLayoutSegments();
+  const userId = Number(profileId);
+  const isProfilePage =
+    section === 'profile' &&
+    !child &&
+    /^\d+$/.test(profileId ?? '') &&
+    userId > 0 &&
+    userId <= 2_147_483_647;
+  return !section || isProfilePage ? null : <Header />;
+}
+
+type HeaderUser = { id: number; image: string | null };
+
+export default function Header({
+  initialUser
+}: {
+  initialUser?: HeaderUser | null;
+}) {
   const pathname = usePathname();
-  const { data, isPending } = useCurrentUser();
-  const user = data?.ok ? data.user : undefined;
+  const { data, isPending, isError } = useCurrentUser();
+  const clientUser = data?.ok ? (data.user ?? null) : null;
+  const user = data === undefined ? initialUser : clientUser;
   const avatarClass =
     'w-9 h-9 rounded-full bg-pink-100 p-0.5 border border-slate-200 overflow-hidden';
   const avatar = (
@@ -102,22 +121,7 @@ export default function Header() {
             <Gem className="w-4 h-4 text-indigo-500" /> PAY
           </Link>
 
-          <Link
-            href="/purchases"
-            className="px-3 py-2 text-slate-700 hover:text-indigo-600 hover:bg-slate-100 rounded-full transition-colors"
-          >
-            구매 내역
-          </Link>
-
           {/* UPLOAD */}
-          {data?.ok && data.canModerate && (
-            <Link
-              href="/admin/reports"
-              className="rounded px-2 py-2 text-indigo-700 hover:bg-indigo-50"
-            >
-              신고 관리
-            </Link>
-          )}
           <Link
             href="/upload?type=product"
             className="px-4 py-2 bg-slate-900 hover:bg-indigo-600 text-white rounded-full flex items-center gap-1.5 shadow-xs transition-all active:scale-95"
@@ -136,11 +140,11 @@ export default function Header() {
                 <Bell className="h-5 w-5" />
               </Link>
             )}
-            {isPending ? (
+            {user === undefined && (isPending || isError) ? (
               <span
                 className={avatarClass}
                 role="status"
-                aria-label="계정 확인 중"
+                aria-label={isError ? '계정 확인 실패' : '계정 확인 중'}
               >
                 {avatar}
               </span>

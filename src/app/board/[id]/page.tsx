@@ -6,9 +6,9 @@ import {
 import BoardDetailPage from './_component/BoardDetailPage';
 
 type Props = {
-  params: {
+  params: Promise<{
     id: string;
-  };
+  }>;
 };
 export default async function BoardDetail({ params }: Props) {
   const queryClient = new QueryClient();

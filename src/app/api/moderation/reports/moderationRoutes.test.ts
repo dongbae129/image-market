@@ -16,6 +16,7 @@ jest.mock('@libs/server/client', () => ({
     $transaction: jest.fn(),
     $queryRaw: jest.fn(),
     chat: { findMany: jest.fn() },
+    moderationAdmin: { findUnique: jest.fn() },
     moderationReport: { findMany: jest.fn() }
   }
 }));
@@ -98,11 +99,13 @@ function makeRequest(method: string, body: unknown) {
 }
 
 describe('moderation report endpoints', () => {
-  const previous = process.env.MODERATION_ADMIN_USER_IDS;
-
   beforeEach(() => {
     jest.clearAllMocks();
-    process.env.MODERATION_ADMIN_USER_IDS = '99';
+    jest
+      .mocked(client.moderationAdmin.findUnique)
+      .mockImplementation(async ({ where }) =>
+        where.userId === 99 ? { id: 1, userId: 99, createdAt: now } : null
+      );
     jest.mocked(checkActiveSession).mockResolvedValue({
       checkError: false,
       sessionVersion: 0,
@@ -142,15 +145,7 @@ describe('moderation report endpoints', () => {
     );
   });
 
-  afterAll(() => {
-    if (previous === undefined) {
-      delete process.env.MODERATION_ADMIN_USER_IDS;
-    } else {
-      process.env.MODERATION_ADMIN_USER_IDS = previous;
-    }
-  });
-
-  it('denies report access to an active user outside the allowlist', async () => {
+  it('denies report access to an active user without DB permission', async () => {
     jest.mocked(checkActiveSession).mockResolvedValue({
       checkError: false,
       sessionVersion: 0,
@@ -265,7 +260,7 @@ describe('moderation report endpoints', () => {
     ]);
 
     const res = await PATCH(makeRequest('PATCH', { action: 'DISMISS' }), {
-      params: { reportId: '50' }
+      params: Promise.resolve({ reportId: '50' })
     });
 
     expect(res.status).toBe(200);
@@ -317,7 +312,7 @@ describe('moderation report endpoints', () => {
     tx.moderationReport.findUnique.mockResolvedValue(
       report({ status: 'RESOLVED' })
     );
-    const params = { reportId: '50' };
+    const params = Promise.resolve({ reportId: '50' });
     const denied = makeRequest('POST', { reason: 'Evidence review' });
     jest.mocked(checkActiveSession).mockResolvedValueOnce({
       checkError: false,
@@ -353,7 +348,7 @@ describe('moderation report endpoints', () => {
     ]);
 
     const res = await PATCH(makeRequest('PATCH', { action: 'RESTORE' }), {
-      params: { reportId: '50' }
+      params: Promise.resolve({ reportId: '50' })
     });
 
     expect(res.status).toBe(409);
@@ -371,7 +366,7 @@ describe('moderation report endpoints', () => {
     ]);
 
     const res = await PATCH(makeRequest('PATCH', { action: 'DISMISS' }), {
-      params: { reportId: '50' }
+      params: Promise.resolve({ reportId: '50' })
     });
 
     expect(res.status).toBe(200);
@@ -439,7 +434,7 @@ describe('moderation report endpoints', () => {
     ]);
 
     const res = await PATCH(makeRequest('PATCH', { action: 'RESTORE' }), {
-      params: { reportId: '50' }
+      params: Promise.resolve({ reportId: '50' })
     });
 
     expect(res.status).toBe(200);
@@ -451,12 +446,12 @@ describe('moderation report endpoints', () => {
       data: { moderationHiddenAt: null, autoHiddenAt: null }
     });
     expect(refreshCommentCount).toHaveBeenCalledWith(tx, 'product', 4);
-    expect(revalidateTag).toHaveBeenCalledWith('userProducts');
+    expect(revalidateTag).toHaveBeenCalledWith('userProducts', { expire: 0 });
   });
 
   it('hides a reported comment and retries without changing its hidden state again', async () => {
     const res = await PATCH(makeRequest('PATCH', { action: 'HIDE' }), {
-      params: { reportId: '50' }
+      params: Promise.resolve({ reportId: '50' })
     });
 
     expect(res.status).toBe(200);
@@ -483,7 +478,7 @@ describe('moderation report endpoints', () => {
     ]);
 
     const retry = await PATCH(makeRequest('PATCH', { action: 'HIDE' }), {
-      params: { reportId: '50' }
+      params: Promise.resolve({ reportId: '50' })
     });
 
     expect(retry.status).toBe(200);
@@ -508,7 +503,7 @@ describe('moderation report endpoints', () => {
     ]);
 
     const res = await PATCH(makeRequest('PATCH', { action: 'RESTORE' }), {
-      params: { reportId: '50' }
+      params: Promise.resolve({ reportId: '50' })
     });
 
     expect(res.status).toBe(409);
@@ -526,7 +521,7 @@ describe('moderation report endpoints', () => {
       }
     ]);
     const res = await PATCH(makeRequest('PATCH', { action: 'HIDE' }), {
-      params: { reportId: '50' }
+      params: Promise.resolve({ reportId: '50' })
     });
 
     expect(res.status).toBe(409);

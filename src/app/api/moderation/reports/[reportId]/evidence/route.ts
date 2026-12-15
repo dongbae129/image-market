@@ -14,10 +14,10 @@ const evidence = z.object({
 
 export function POST(
   req: Request,
-  { params }: { params: { reportId: string } }
+  { params }: { params: Promise<{ reportId: string }> }
 ) {
   return moderationResponse(true, async (userId) => {
-    const reportId = parseModerationId(params.reportId);
+    const reportId = parseModerationId((await params).reportId);
     const input = evidence.safeParse(await readModerationJson(req));
     if (!reportId || !input.success)
       return moderationJson({ error: 'INVALID_EVIDENCE_REQUEST' }, 400);

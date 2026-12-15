@@ -16,7 +16,7 @@ export function revalidateModerationVisibility() {
     'board-detail'
   ]) {
     try {
-      revalidateTag(tag);
+      revalidateTag(tag, { expire: 0 });
     } catch {
       console.error('Moderation cache invalidation failed', { tag });
     }
@@ -51,7 +51,7 @@ export async function moderationResponse(
     if (auth.checkError || !isModerationId(userId)) {
       return moderationJson({ error: 'UNAUTHORIZED' }, 401);
     }
-    if (adminRequired && !isModerationAdmin(userId)) {
+    if (adminRequired && !(await isModerationAdmin(userId))) {
       return moderationJson({ error: 'FORBIDDEN' }, 403);
     }
     return await handler(userId);

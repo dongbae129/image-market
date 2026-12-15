@@ -23,13 +23,15 @@ export type BoardCardPost = Pick<
 
 export default function BoardPostCard({
   post,
-  canEdit = false
+  canEdit = false,
+  referenceTime
 }: {
   post: BoardCardPost;
   canEdit?: boolean;
+  referenceTime?: number;
 }) {
   const { color, name } = getCategoryData(post.category);
-  const time = timeForToday(new Date(post.createdAt));
+  const time = timeForToday(new Date(post.createdAt), referenceTime);
   const cover = post.images[0];
   return (
     <div className="w-full bg-white border border-slate-200/80 rounded-2xl p-5 hover:border-indigo-300 hover:shadow-md transition-all duration-200 group">

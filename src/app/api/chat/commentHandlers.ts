@@ -103,6 +103,12 @@ export async function listComments(
     return failure(400, '잘못된 게시물 또는 상품 ID입니다.');
   const params = req.nextUrl.searchParams;
   const cursor = params.get('cursor') ?? params.get('comment');
+  const pageSize =
+    kind === 'product' &&
+    (cursor === null || cursor === '0') &&
+    params.get('preview') === '1'
+      ? 1
+      : PAGE_SIZE;
   let position: CommentPosition | null = null;
   let legacyId: number | null = null;
   if (cursor !== null && cursor !== '0') {
@@ -153,18 +159,18 @@ export async function listComments(
             },
             select: { ...commentSelect, productId: true },
             orderBy: sortOrder,
-            take: PAGE_SIZE + 1
+            take: pageSize + 1
           })
         : await client.boardChat.findMany({
             where: { ...where, boardId: parentId, board: publicBoardParent },
             select: { ...commentSelect, boardId: true },
             orderBy: sortOrder,
-            take: PAGE_SIZE + 1
+            take: pageSize + 1
           });
-    const comments = page.slice(0, PAGE_SIZE);
+    const comments = page.slice(0, pageSize);
     const nextCursor =
-      page.length > PAGE_SIZE
-        ? encodeCursor(kind, parentId, comments[PAGE_SIZE - 1])
+      page.length > pageSize
+        ? encodeCursor(kind, parentId, comments[pageSize - 1])
         : null;
     return NextResponse.json({
       ok: true,

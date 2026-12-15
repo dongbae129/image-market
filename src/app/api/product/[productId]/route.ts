@@ -7,14 +7,14 @@ import {
   withdrawProduct
 } from '@libs/server/productDownloads';
 type Props = {
-  params: {
+  params: Promise<{
     productId: string;
-  };
+  }>;
 };
 export const dynamic = 'force-dynamic';
 
 export const GET = async (req: NextRequest, { params }: Props) => {
-  const { productId } = params;
+  const { productId } = await params;
   if (!productId)
     return NextResponse.json(
       {
@@ -77,7 +77,7 @@ export const GET = async (req: NextRequest, { params }: Props) => {
   }
 };
 export const POST = async (_req: NextRequest, { params }: Props) => {
-  const { productId } = params;
+  const { productId } = await params;
   if (!productId) {
     return NextResponse.json(
       { ok: false, message: 'missing productId' },
@@ -118,7 +118,7 @@ export const DELETE = async (_req: NextRequest, { params }: Props) => {
     );
   }
 
-  const productId = Number(params.productId);
+  const productId = Number((await params).productId);
   if (!Number.isInteger(productId) || productId <= 0) {
     return NextResponse.json(
       { ok: false, message: '상품 정보가 올바르지 않습니다.' },

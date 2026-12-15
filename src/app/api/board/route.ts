@@ -221,21 +221,25 @@ export const POST = async (req: NextRequest) => {
         return { board, boardImageIds };
       });
       const { board, boardImageIds } = result;
-      createdBoardId = board.id;
-      createdBoardImageIds = boardImageIds.map((item) => item.boardImageId.id);
-      uploadedTempKeys = boardImageIds.map((item) => item.tempUrl);
-      const sqs = new SQSClient({ region: process.env.AWS_REGION });
-      const s3Payloads = {
-        feenId: board.id,
-        tempKeys: boardImageIds,
-        tableType: 'BOARD'
-      };
-      await sqs.send(
-        new SendMessageCommand({
-          QueueUrl: process.env.AWS_SQS_QUEUE_URL!,
-          MessageBody: JSON.stringify(s3Payloads)
-        })
-      );
+      if (boardImageIds.length) {
+        createdBoardId = board.id;
+        createdBoardImageIds = boardImageIds.map(
+          (item) => item.boardImageId.id
+        );
+        uploadedTempKeys = boardImageIds.map((item) => item.tempUrl);
+        const sqs = new SQSClient({ region: process.env.AWS_REGION });
+        const s3Payloads = {
+          feenId: board.id,
+          tempKeys: boardImageIds,
+          tableType: 'BOARD'
+        };
+        await sqs.send(
+          new SendMessageCommand({
+            QueueUrl: process.env.AWS_SQS_QUEUE_URL!,
+            MessageBody: JSON.stringify(s3Payloads)
+          })
+        );
+      }
       return NextResponse.json({
         ok: true,
         message: 'create the board',

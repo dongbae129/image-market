@@ -1,6 +1,6 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
-import { useCurrentUser } from '@libs/client/useCurrentUser';
+import { useProfileUser } from '@app/profile/_lib/useProfileUser';
 import UserMasnoryProducts from './UserMasnoryProducts';
 
 jest.mock('@tanstack/react-query', () => ({ useInfiniteQuery: jest.fn() }));
@@ -14,12 +14,24 @@ jest.mock('next/image', () => ({
   __esModule: true,
   default: ({ alt }: { alt: string }) => <img alt={alt} />
 }));
-jest.mock('@libs/client/useCurrentUser', () => ({ useCurrentUser: jest.fn() }));
+jest.mock('@app/profile/_lib/useProfileUser', () => ({
+  useProfileUser: jest.fn()
+}));
 
 function renderProducts(viewerId: number, status = 'READY') {
-  jest.mocked(useCurrentUser).mockReturnValue({
-    data: { ok: true, user: { id: viewerId } }
-  } as ReturnType<typeof useCurrentUser>);
+  jest.mocked(useProfileUser).mockReturnValue({
+    data: {
+      ok: true,
+      user: {
+        id: 17,
+        name: null,
+        image: null,
+        followed: 0,
+        following: 0,
+        ...(viewerId === 17 && { email: 'owner@example.test' })
+      }
+    }
+  } as ReturnType<typeof useProfileUser>);
   jest.mocked(useInfiniteQuery).mockReturnValue({
     data: {
       pages: [

@@ -10,7 +10,7 @@ import { useCurrentUser } from '@libs/client/useCurrentUser';
 import { Product } from '@prisma/client';
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 
 type ProductDetailType = {
   ok: boolean;
@@ -48,10 +48,7 @@ function ProductImageFailure({ product }: { product: Product }) {
 }
 
 export default function ProductPage({ id, ownerEmail }: ProductPageProps) {
-  const artworkRef = useRef<HTMLElement>(null);
-  const detailsPanelRef = useRef<HTMLElement>(null);
   const trackedHitProductRef = useRef<string | undefined>(undefined);
-  const [detailsHeight, setDetailsHeight] = useState<number>();
   const { data } = useQuery<ProductDetailType>({
     queryKey: ['product', id],
     queryFn: () => getProduct(id) as unknown as ProductDetailType,
@@ -69,34 +66,6 @@ export default function ProductPage({ id, ownerEmail }: ProductPageProps) {
     );
   }, [id]);
 
-  useLayoutEffect(() => {
-    const artwork = artworkRef.current;
-    const detailsPanel = detailsPanelRef.current;
-    if (!artwork || !detailsPanel) return;
-
-    const syncPanelHeight = () => {
-      if (window.innerWidth >= 681) {
-        setDetailsHeight(artwork.getBoundingClientRect().height);
-        detailsPanel.style.overflowY = 'auto';
-      } else {
-        setDetailsHeight(undefined);
-        detailsPanel.style.overflowY = 'visible';
-      }
-    };
-
-    syncPanelHeight();
-    const observer =
-      typeof ResizeObserver === 'undefined'
-        ? undefined
-        : new ResizeObserver(syncPanelHeight);
-    observer?.observe(artwork);
-    window.addEventListener('resize', syncPanelHeight);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener('resize', syncPanelHeight);
-    };
-  }, [product?.id, product?.status]);
-
   if (product?.status === 'PROCESSING') return <LoadingSkeleton />;
   if (product?.status === 'FAILED')
     return <ProductImageFailure product={product} />;
@@ -111,17 +80,9 @@ export default function ProductPage({ id, ownerEmail }: ProductPageProps) {
     <main className="product-detail">
       <section className="product-detail-grid" aria-label="작품 상세">
         <div className="product-main-column">
-          <ProductImage
-            key={product.image}
-            product={product}
-            artworkRef={artworkRef}
-          />
+          <ProductImage key={product.image} product={product} />
         </div>
-        <aside
-          className="product-sidebar"
-          ref={detailsPanelRef}
-          style={detailsHeight ? { height: `${detailsHeight}px` } : undefined}
-        >
+        <aside className="product-sidebar">
           <ProductInfo productId={id} data={data} ownerEmail={ownerEmail} />
           <div className="product-stats" aria-label="작품 반응 및 조회수">
             <span>

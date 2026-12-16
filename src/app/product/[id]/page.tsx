@@ -54,7 +54,7 @@ export default async function ProductDetail({ params }: Props) {
   const queryClient = new QueryClient();
   const queryKey = ['product', id];
   const [currentUser] = await Promise.all([
-    getUserServer().catch(() => null),
+    getUserServer().catch(() => undefined),
     queryClient.prefetchQuery({
       queryKey,
       queryFn: () => getProduct(id) as unknown as Promise<ProductDetailType>,
@@ -75,6 +75,9 @@ export default async function ProductDetail({ params }: Props) {
   ]);
   const data = queryClient.getQueryData<ProductDetailType>(queryKey);
   if (!data?.ok || !data.product) notFound();
+  if (currentUser !== undefined) {
+    queryClient.setQueryData(['userInfo'], currentUser);
+  }
   const ownerEmail =
     currentUser?.ok && currentUser.user?.id === data.product.userId
       ? currentUser.user.email

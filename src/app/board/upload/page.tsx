@@ -2,18 +2,12 @@
 
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
-import { getFetch } from '@libs/client/fetcher';
+import { useCurrentUser } from '@libs/client/useCurrentUser';
 import ProductEditor from '@app/upload/_component/ProductEditor';
-
-type UserResponse = { ok: boolean; user?: { id: number } };
 
 export default function BoardUploadPage() {
   const router = useRouter();
-  const { data, isLoading } = useQuery<UserResponse>({
-    queryKey: ['current-user'],
-    queryFn: () => getFetch('/api/user')
-  });
+  const { data, isLoading } = useCurrentUser();
 
   useEffect(() => {
     if (!isLoading && !data?.user?.id) router.replace('/board');

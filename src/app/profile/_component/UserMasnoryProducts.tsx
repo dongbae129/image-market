@@ -10,7 +10,8 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { Settings } from 'lucide-react';
 import ProductProBadge from '@components/ProductProBadge';
-import { useCurrentUser } from '@libs/client/useCurrentUser';
+import { useProfileUser } from '@app/profile/_lib/useProfileUser';
+import { profileProductsKey } from '@app/profile/_lib/profileQueries';
 import { getUserProducts } from '@app/profile/_lib/getUserProducts';
 
 // type ProductProps = {
@@ -61,8 +62,8 @@ export default function UserMasnoryProducts({
     columnWidth: 0,
     columnCount: 0
   });
-  const { data: currentUser } = useCurrentUser();
-  const isOwner = currentUser?.ok && currentUser.user?.id === Number(name);
+  const { data: profile, isPending: profilePending } = useProfileUser(name);
+  const isOwner = Boolean(profile?.ok && profile.user.email !== undefined);
   // --- 1. Window Virtualizer 설정 ---
   // 별도의 element ref 없이 브라우저 window 스크롤을 감지합니다.
   const virtualizer = useWindowVirtualizer({
@@ -73,12 +74,12 @@ export default function UserMasnoryProducts({
 
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage, status } =
     useInfiniteQuery({
-      queryKey: isOwner
-        ? ['userProducts', name, 'owner']
-        : ['userProducts', name],
+      queryKey: profileProductsKey(name, isOwner),
       queryFn: ({ pageParam = 0 }) =>
         getUserProducts(name, pageParam, Boolean(isOwner)),
       initialPageParam: 0,
+      enabled: !profilePending,
+      staleTime: 5_000,
       getNextPageParam: (lastPage) => {
         const { products } = lastPage;
         if (products.length < 6) return undefined;

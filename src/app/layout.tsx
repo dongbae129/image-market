@@ -4,7 +4,6 @@ import './globals.css';
 // import HeadMenu from '@app/_components/headmenu';
 // import Script from 'next/script';
 // import MswProvider from '@mocks/MswProvider';
-import { LayoutHeader } from '@app/board/_component/BoardHeader';
 // import { ThemeProvider } from 'next-themes';
 
 export const metadata: Metadata = {
@@ -13,10 +12,11 @@ export const metadata: Metadata = {
 
 type Props = {
   children: React.ReactNode;
+  header: React.ReactNode;
   modal: React.ReactNode;
 };
 
-export default function RootLayout({ children, modal }: Props) {
+export default function RootLayout({ children, header, modal }: Props) {
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
@@ -30,7 +30,7 @@ export default function RootLayout({ children, modal }: Props) {
         {/* <ThemeProvider attribute="class" defaultTheme="system" enableSystem> */}
         {/* <MswProvider> */}
         <ReactQueryProvider>
-          <LayoutHeader />
+          {header}
           {/* <HeadMenu /> */}
           {children}
           {modal}

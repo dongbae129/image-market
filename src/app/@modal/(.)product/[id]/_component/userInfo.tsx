@@ -2,7 +2,7 @@
 import { useFeedDetail } from '@app/@modal/(.)product/[id]/_lib/useFeedQuery';
 import { profileAvatarSrc } from '@libs/profileAvatar';
 import { useCurrentUser } from '@libs/client/useCurrentUser';
-import ReportButton from '@components/ReportButton';
+import { ArrowUpRight } from 'lucide-react';
 
 type Props = {
   productId: string;
@@ -32,16 +32,15 @@ export default function UserInfo({ productId }: Props) {
           <span className="break-all text-xs text-gray-600">{email}</span>
         )}
       </div>
-      {currentUser?.ok &&
-        currentUser.user &&
-        author &&
-        currentUser.user.id !== author.id && (
-          <ReportButton
-            targetType="PRODUCT"
-            targetId={Number(productId)}
-            label="상품 신고"
-          />
-        )}
+      {productId && (
+        // A document navigation opens the standalone product route from the modal.
+        <a
+          href={`/product/${encodeURIComponent(productId)}`}
+          className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 focus-visible:outline focus-visible:outline-indigo-600"
+        >
+          상세 보기 <ArrowUpRight size={14} aria-hidden="true" />
+        </a>
+      )}
     </div>
   );
 }

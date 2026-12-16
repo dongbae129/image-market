@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import BoardHeader, { LayoutHeader } from './BoardHeader';
+import BoardHeader from './BoardHeader';
 import { useCurrentUser } from '@libs/client/useCurrentUser';
 
 const mockPush = jest.fn();
@@ -7,7 +7,6 @@ let mockPathname = '/';
 let mockSearchParams = new URLSearchParams();
 jest.mock('next/navigation', () => ({
   usePathname: () => mockPathname,
-  useSelectedLayoutSegments: () => mockPathname.split('/').filter(Boolean),
   useSearchParams: () => mockSearchParams,
   useRouter: () => ({ push: mockPush })
 }));
@@ -32,9 +31,9 @@ test('does not offer a sign-in link while the current session is being checked',
     typeof useCurrentUser
   >);
   render(<BoardHeader />);
-  expect(
-    screen.getByRole('status', { name: '계정 확인 중' })
-  ).toBeInTheDocument();
+  const status = screen.getByRole('status', { name: '계정 확인 중' });
+  expect(status).toBeInTheDocument();
+  expect(status.querySelector('img')).toBeNull();
   expect(
     screen.queryByRole('link', { name: '로그인' })
   ).not.toBeInTheDocument();
@@ -64,16 +63,30 @@ test('shows the shared default avatar and the sign-in link to a guest', () => {
   );
 });
 
-test('leaves the profile header to the profile page and keeps it on settings', () => {
+test('uses the server avatar until the client cache records a photo change or logout', () => {
+  const initialUser = { id: 17, image: '/server-avatar.webp' };
+  currentUser.mockReturnValue({ isPending: true } as ReturnType<
+    typeof useCurrentUser
+  >);
+  const { rerender } = render(<BoardHeader initialUser={initialUser} />);
+  const avatar = () =>
+    screen.getByRole('link', { name: '내 프로필' }).querySelector('img');
+  expect(avatar()).toHaveAttribute('src', '/server-avatar.webp');
+
+  currentUser.mockReturnValue({
+    data: { ok: true, user: { id: 17, image: '/updated-avatar.webp' } }
+  } as ReturnType<typeof useCurrentUser>);
+  rerender(<BoardHeader initialUser={initialUser} />);
+  expect(avatar()).toHaveAttribute('src', '/updated-avatar.webp');
+
   currentUser.mockReturnValue({ data: null } as ReturnType<
     typeof useCurrentUser
   >);
-  mockPathname = '/profile/17';
-  const { rerender } = render(<LayoutHeader />);
-  expect(screen.queryByRole('banner')).not.toBeInTheDocument();
-  mockPathname = '/profile/settings';
-  rerender(<LayoutHeader />);
-  expect(screen.getByRole('banner')).toBeInTheDocument();
+  rerender(<BoardHeader initialUser={initialUser} />);
+  expect(screen.getByRole('link', { name: '로그인' })).toHaveAttribute(
+    'href',
+    '/signin'
+  );
 });
 
 test('keeps purchases and report management out of the shared header', () => {

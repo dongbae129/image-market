@@ -16,13 +16,19 @@ type Props = {
   targetId: number;
   targetVersion?: number;
   label?: string;
+  popover?: boolean;
+  className?: string;
+  buttonClassName?: string;
 };
 
 export default function ReportButton({
   targetType,
   targetId,
   targetVersion,
-  label = '신고'
+  label = '신고',
+  popover = false,
+  className = 'inline-block',
+  buttonClassName = 'inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 focus-visible:outline focus-visible:outline-indigo-600'
 }: Props) {
   const formId = useId();
   const [open, setOpen] = useState(false);
@@ -46,12 +52,12 @@ export default function ReportButton({
     );
 
   return (
-    <div className="relative inline-block">
+    <div className={`relative ${className}`}>
       <button
         type="button"
         aria-controls={open ? formId : undefined}
         aria-expanded={open}
-        className="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 focus-visible:outline focus-visible:outline-indigo-600"
+        className={buttonClassName}
         onClick={() => {
           setOpen((previous) => !previous);
           setError('');
@@ -64,7 +70,7 @@ export default function ReportButton({
       {open && (
         <form
           id={formId}
-          className="mt-2 w-52 max-w-full space-y-2 rounded-lg border border-slate-200 bg-white p-3 text-left text-xs text-slate-700 shadow-sm"
+          className={`mt-2 w-52 space-y-2 rounded-lg border border-slate-200 bg-white p-3 text-left text-xs text-slate-700 shadow-sm ${popover ? 'absolute right-0 top-full z-30' : 'max-w-full'}`}
           onSubmit={async (event) => {
             event.preventDefault();
             if (pending || invalid) return;

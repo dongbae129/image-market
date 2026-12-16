@@ -4,7 +4,7 @@ import {
   getBoardsServer,
   profileBoardsKey
 } from '@app/board/_lib/getBoardsServer';
-import { useCurrentUser } from '@libs/client/useCurrentUser';
+import { useProfileUser } from '@app/profile/_lib/useProfileUser';
 import ProfilePage from './ProfilePage';
 
 jest.mock('./UserInfo', () => () => null);
@@ -19,12 +19,14 @@ jest.mock('@app/board/_lib/getBoardsServer', () => ({
   ...jest.requireActual('@app/board/_lib/getBoardsServer'),
   getBoardsServer: jest.fn()
 }));
-jest.mock('@libs/client/useCurrentUser', () => ({ useCurrentUser: jest.fn() }));
+jest.mock('@app/profile/_lib/useProfileUser', () => ({
+  useProfileUser: jest.fn()
+}));
 
 beforeEach(() => {
-  jest.mocked(useCurrentUser).mockReturnValue({
-    data: null
-  } as ReturnType<typeof useCurrentUser>);
+  jest.mocked(useProfileUser).mockReturnValue({
+    data: { ok: false }
+  } as ReturnType<typeof useProfileUser>);
 });
 
 function renderProfile(boardPage?: number, client = new QueryClient()) {
@@ -119,9 +121,19 @@ test('can return to an existing board page after the requested page disappears',
 test.each([17, 18, null])(
   'shows the board settings link only to the profile owner (viewer %s)',
   async (viewerId) => {
-    jest.mocked(useCurrentUser).mockReturnValue({
-      data: viewerId === null ? null : { ok: true, user: { id: viewerId } }
-    } as ReturnType<typeof useCurrentUser>);
+    jest.mocked(useProfileUser).mockReturnValue({
+      data: {
+        ok: true,
+        user: {
+          id: 17,
+          name: null,
+          image: null,
+          followed: 0,
+          following: 0,
+          ...(viewerId === 17 && { email: 'owner@example.test' })
+        }
+      }
+    } as ReturnType<typeof useProfileUser>);
     jest.mocked(getBoardsServer).mockResolvedValue({
       boards: [
         {

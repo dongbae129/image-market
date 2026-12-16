@@ -4,12 +4,14 @@ import React, { useState } from 'react';
 import axios from 'axios';
 import SvgData from '@/json/data.json';
 import { privateApi } from '@libs/client/axiosIntercepotr';
+import ReportButton from '@components/ReportButton';
 
 type ProductBtnModiftyProps = {
   onClickDelete: () => void;
   productId: string | string[] | undefined;
   productAuth: boolean;
   canManage: boolean;
+  canReport?: boolean;
   productVersionId?: number;
 };
 function ProductBtnModifty({
@@ -17,6 +19,7 @@ function ProductBtnModifty({
   productId,
   productAuth,
   canManage,
+  canReport = false,
   productVersionId
 }: ProductBtnModiftyProps) {
   const [modifyOpen, setModifyOpen] = useState(false);
@@ -89,12 +92,17 @@ function ProductBtnModifty({
   return (
     <>
       <div className="btnwithmodify">
-        <div className="svgwrap_div" onClick={onClickModify}>
-          {/* <SlOptionsVertical /> */}
-          <div className="rotate-90">
+        <button
+          type="button"
+          className="svgwrap_div"
+          aria-label="더보기"
+          aria-expanded={modifyOpen}
+          onClick={onClickModify}
+        >
+          <span className="block rotate-90" aria-hidden="true">
             <SvgIcon svgInfo={modify} viewBox="0 0 1040 1040" />
-          </div>
-        </div>
+          </span>
+        </button>
 
         <div className={`modifypost ${modifyOpen ? 'open' : ''}`}>
           <div className="modifypost_mar">
@@ -126,6 +134,14 @@ function ProductBtnModifty({
                   <p>삭제하기</p>
                 </div>
               </>
+            )}
+            {canReport && typeof productId === 'string' && (
+              <ReportButton
+                targetType="PRODUCT"
+                targetId={Number(productId)}
+                className="block"
+                buttonClassName="modifypost_pad flex w-full items-center gap-1.5 text-left focus-visible:outline focus-visible:outline-indigo-600"
+              />
             )}
           </div>
         </div>

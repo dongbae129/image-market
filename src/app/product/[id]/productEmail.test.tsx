@@ -6,6 +6,10 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import ProductDetail from './page';
 
 jest.mock('next/headers', () => ({ cookies: jest.fn() }));
+jest.mock('next/navigation', () => ({
+  ...jest.requireActual('next/navigation'),
+  useRouter: () => ({})
+}));
 jest.mock('./_component/ProductImage', () => () => null);
 jest.mock('./_component/ProductChat', () => () => null);
 jest.mock('./_component/ProductChatForm', () => () => null);
@@ -73,7 +77,15 @@ test.each(['owner', 'visitor', 'expired', null])(
       ok: true,
       product
     });
-    expect(queryClient.getQueryData(['userInfo'])).toBeUndefined();
+    const viewerEmail = viewer === 'owner' ? ownerEmail : visitorEmail;
+    expect(queryClient.getQueryData(['userInfo'])).toEqual(
+      viewer === 'owner' || viewer === 'visitor'
+        ? {
+            ok: true,
+            user: { id: viewer === 'owner' ? 17 : 18, email: viewerEmail }
+          }
+        : null
+    );
     const paths = fetchMock.mock.calls.map(
       ([input]) => new URL(String(input)).pathname
     );

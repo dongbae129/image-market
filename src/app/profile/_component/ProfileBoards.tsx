@@ -9,7 +9,7 @@ import {
   getBoardsServer,
   profileBoardsKey
 } from '@app/board/_lib/getBoardsServer';
-import { useCurrentUser } from '@libs/client/useCurrentUser';
+import { useProfileUser } from '@app/profile/_lib/useProfileUser';
 
 export default function ProfileBoards({
   userId,
@@ -18,8 +18,8 @@ export default function ProfileBoards({
   userId: string;
   page: number;
 }) {
-  const { data: currentUser } = useCurrentUser();
-  const isOwner = currentUser?.ok && currentUser.user?.id === Number(userId);
+  const { data: profile } = useProfileUser(userId);
+  const isOwner = Boolean(profile?.ok && profile.user.email !== undefined);
   const { data, dataUpdatedAt, isError, refetch } = useQuery({
     queryKey: profileBoardsKey(userId, page),
     queryFn: () => getBoardsServer(page, userId),

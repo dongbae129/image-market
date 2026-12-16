@@ -4,7 +4,6 @@ import axios from 'axios';
 import type { NextPage } from 'next';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 
 import { useDispatch } from 'react-redux';
 import store from '@reducers/store';
@@ -28,7 +27,6 @@ interface LoginResponse {
 }
 const KakaoHandler: NextPage = () => {
   const router = useRouter();
-  const queryClient = useQueryClient();
   const dispatch = useDispatch();
   const started = useRef(false);
   const [linkProof, setLinkProof] = useState('');
@@ -110,8 +108,7 @@ const KakaoHandler: NextPage = () => {
           `Bearer ${res.data.accessToken}`;
         store.dispatch(setRestoreState(true));
         store.dispatch(setLogedIn(true));
-        queryClient.invalidateQueries({ queryKey: ['userInfo'] });
-        if (res.data.userInfo) router.push('/');
+        if (res.data.userInfo) window.location.assign('/');
       })
       .catch((error) => {
         const message = axios.isAxiosError<{ message?: string }>(error)
@@ -120,7 +117,7 @@ const KakaoHandler: NextPage = () => {
         window.alert(message ?? '카카오 로그인을 완료하지 못했습니다.');
         router.replace('/signin');
       });
-  }, [dispatch, queryClient, router]);
+  }, [dispatch, router]);
 
   if (!linkProof) return <div>카톡 로그인중</div>;
 

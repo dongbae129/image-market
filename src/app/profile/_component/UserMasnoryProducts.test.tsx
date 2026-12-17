@@ -1,5 +1,6 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import { useProfileUser } from '@app/profile/_lib/useProfileUser';
 import UserMasnoryProducts from './UserMasnoryProducts';
 
@@ -10,15 +11,36 @@ jest.mock('@tanstack/react-virtual', () => ({
 jest.mock('react-intersection-observer', () => ({
   useInView: () => ({ inView: false })
 }));
-jest.mock('next/image', () => ({
-  __esModule: true,
-  default: ({ alt }: { alt: string }) => <img alt={alt} />
-}));
+jest.mock('next/image', () => {
+  const { forwardRef } = jest.requireActual<typeof import('react')>('react');
+  type ImageProps = Pick<
+    ComponentProps<'img'>,
+    'alt' | 'className' | 'onLoad' | 'onError'
+  >;
+  return {
+    __esModule: true,
+    default: forwardRef<HTMLImageElement, ImageProps>(
+      ({ alt, className, onLoad, onError }, ref) => (
+        <img
+          ref={ref}
+          alt={alt}
+          className={className}
+          onLoad={onLoad}
+          onError={onError}
+        />
+      )
+    )
+  };
+});
 jest.mock('@app/profile/_lib/useProfileUser', () => ({
   useProfileUser: jest.fn()
 }));
 
-function renderProducts(viewerId: number, status = 'READY') {
+function renderProducts(
+  viewerId: number,
+  status = 'READY',
+  dominantColor?: string
+) {
   jest.mocked(useProfileUser).mockReturnValue({
     data: {
       ok: true,
@@ -43,7 +65,8 @@ function renderProducts(viewerId: number, status = 'READY') {
               image: 'art.jpg',
               ratio: '1',
               auth: true,
-              status
+              status,
+              dominantColor
             }
           ]
         }
@@ -85,4 +108,53 @@ test('keeps product browsing available without settings on another profile', () 
   expect(
     screen.queryByRole('link', { name: '작품 설정' })
   ).not.toBeInTheDocument();
+});
+
+test.each([
+  ['#aa6b58', 'rgb(170, 107, 88)'],
+  [undefined, 'rgb(241, 245, 249)']
+])(
+  'uses dominant color %s or light gray until the thumbnail image loads',
+  (dominantColor, color) => {
+    renderProducts(18, 'READY', dominantColor);
+    const thumbnail = screen.getByRole('img', { name: '작품' });
+    const card = thumbnail.closest<HTMLElement>('[data-masonry-item]');
+    expect(card?.style.backgroundColor).toBe(color);
+    expect(thumbnail).toHaveAttribute('data-thumbnail-display', 'loading');
+
+    fireEvent.load(thumbnail);
+
+    expect(thumbnail).toHaveAttribute('data-thumbnail-display', 'fade');
+  }
+);
+
+test('shows a complete thumbnail immediately and keeps it out of the fade on load', () => {
+  const complete = jest.spyOn(HTMLImageElement.prototype, 'complete', 'get');
+  const naturalWidth = jest.spyOn(
+    HTMLImageElement.prototype,
+    'naturalWidth',
+    'get'
+  );
+  complete.mockReturnValue(true);
+  naturalWidth.mockReturnValue(474);
+  try {
+    renderProducts(18);
+    const thumbnail = screen.getByRole('img', { name: '작품' });
+    expect(thumbnail).toHaveAttribute('data-thumbnail-display', 'immediate');
+
+    fireEvent.load(thumbnail);
+
+    expect(thumbnail).toHaveAttribute('data-thumbnail-display', 'immediate');
+  } finally {
+    complete.mockRestore();
+    naturalWidth.mockRestore();
+  }
+});
+
+test('keeps the detail link available if the thumbnail fails to load', () => {
+  renderProducts(18);
+  fireEvent.error(screen.getByRole('img', { name: '작품' }));
+  expect(
+    screen.getByRole('link', { name: /이미지를 불러오지 못했습니다/ })
+  ).toHaveAttribute('href', '/product/42');
 });

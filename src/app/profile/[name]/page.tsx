@@ -31,6 +31,33 @@ export interface GetProductsResponse {
   // ok: boolean;
   products: Product[];
 }
+
+// Check the SSR thumbnails when the initial masonry layout becomes visible.
+const prepareThumbnails = `(() => {
+  function prepare() {
+    for (const image of document.querySelectorAll('img[data-profile-thumbnail]')) {
+      if (image.dataset.thumbnailDisplay === 'fade') continue;
+
+      if (image.complete && image.naturalWidth > 0) {
+        image.dataset.thumbnailDisplay = 'immediate';
+      } else {
+        image.dataset.thumbnailDisplay = 'loading';
+        image.addEventListener('load', () => {
+          if (image.dataset.thumbnailDisplay === 'loading') {
+            image.dataset.thumbnailDisplay = 'fade';
+          }
+        }, { once: true });
+      }
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', prepare, { once: true });
+  } else {
+    prepare();
+  }
+})();`;
+
 export default async function MyProducts({ params, searchParams }: Props) {
   const { name } = await params;
   if (!/^\d+$/.test(name) || Number(name) <= 0 || Number(name) > 2_147_483_647)
@@ -96,6 +123,9 @@ export default async function MyProducts({ params, searchParams }: Props) {
           boardPage={boardPage}
         />
       </HydrationBoundary>
+      {ssrItemCount > 0 && (
+        <script dangerouslySetInnerHTML={{ __html: prepareThumbnails }} />
+      )}
     </div>
   );
   // const countRef = useRef<HTMLDivElement>(null);

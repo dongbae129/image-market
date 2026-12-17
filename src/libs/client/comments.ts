@@ -66,7 +66,7 @@ export function useComments(
     initialPageParam: 0 as number | string,
     getNextPageParam: (lastPage) => lastPage.nextCursor,
     enabled: Boolean(parentId),
-    ...(previewFirstPage && { refetchOnMount: false })
+    ...((parent === 'board' || previewFirstPage) && { refetchOnMount: false })
   });
 }
 

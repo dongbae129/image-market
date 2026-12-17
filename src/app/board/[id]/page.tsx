@@ -5,6 +5,11 @@ import {
 } from '@tanstack/react-query';
 import BoardDetailPage from './_component/BoardDetailPage';
 import { getUserServer } from '@app/_libs/getUserServer';
+import {
+  commentListPath,
+  commentQueryKey,
+  type CommentPage
+} from '@libs/client/comments';
 
 type Props = {
   params: Promise<{
@@ -33,6 +38,20 @@ export default async function BoardDetail({ params }: Props) {
     queryClient.prefetchQuery({
       queryKey: ['userInfo'],
       queryFn: getUserServer
+    }),
+    queryClient.prefetchInfiniteQuery({
+      queryKey: commentQueryKey('board', id),
+      queryFn: async ({ signal }): Promise<CommentPage> => {
+        const res = await fetch(
+          `${process.env.NEXT_PUBLIC_API_URL}${commentListPath('board', id, 0)}`,
+          { cache: 'no-store', signal }
+        );
+        if (!res.ok) throw new Error('댓글을 불러오지 못했습니다.');
+        const data: CommentPage = await res.json();
+        if (!data.ok) throw new Error('댓글을 불러오지 못했습니다.');
+        return data;
+      },
+      initialPageParam: 0 as number | string
     })
   ]);
   return (

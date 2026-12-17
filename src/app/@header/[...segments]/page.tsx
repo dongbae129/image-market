@@ -29,8 +29,9 @@ export default async function HeaderSlot({ params }: Props) {
     <LayoutHeader
       reuseCurrentUser={
         segments.length === 2 &&
-        (section === 'product' || section === 'board') &&
-        /^\d+$/.test(profileId)
+        ((section === 'profile' && profileId === 'settings') ||
+          ((section === 'product' || section === 'board') &&
+            /^\d+$/.test(profileId)))
       }
     />
   );

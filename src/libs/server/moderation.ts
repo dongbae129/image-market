@@ -106,8 +106,28 @@ async function findTargets(
   }
 }
 
+const reportFields = {
+  id: true,
+  reporterId: true,
+  targetType: true,
+  targetId: true,
+  targetParentId: true,
+  status: true,
+  reason: true,
+  category: true,
+  targetVersion: true,
+  appealedAt: true,
+  appealResolvedAt: true,
+  outcome: true,
+  resolvedById: true,
+  createdAt: true,
+  resolvedAt: true,
+  targetAuthorDeleted: true,
+  hiddenAt: true
+} as const;
+type QueueReport = Pick<ModerationReport, keyof typeof reportFields>;
 function toReportView(
-  report: ModerationReport,
+  report: QueueReport,
   target: Target | undefined,
   reportCount = 1
 ): ModerationReportView {
@@ -126,10 +146,8 @@ function toReportView(
     appealPending: !!report.appealedAt && !report.appealResolvedAt,
     outcome: report.outcome,
     resolvedById: report.resolvedById,
-    snapshotTitle:
-      !isComment && report.status === 'PENDING' ? report.snapshotTitle : null,
-    snapshotText:
-      !isComment && report.status === 'PENDING' ? report.snapshotText : null,
+    snapshotTitle: null,
+    snapshotText: null,
     createdAt: report.createdAt.toISOString(),
     resolvedAt: report.resolvedAt?.toISOString() ?? null,
     target: {
@@ -151,10 +169,7 @@ function toReportView(
   };
 }
 
-function canRestoreTarget(
-  report: ModerationReport,
-  target: Target | undefined
-) {
+function canRestoreTarget(report: QueueReport, target: Target | undefined) {
   return (
     report.status === 'RESOLVED' &&
     report.outcome === 'HIDE' &&
@@ -306,22 +321,17 @@ export async function submitModerationReport(
   }
 }
 
-export async function listModerationReports(
-  status: ModerationReportStatus,
-  beforeId: number | null
-) {
-  const groups = await client.$queryRaw<
-    Array<{ id: number; count: number; urgent: boolean; reportBurst: boolean }>
-  >`
-    WITH "groups" AS (
-    SELECT "id", "count", COALESCE("urgent", false) AS "urgent", "priority", "reportBurst"
+// Posts are reviewed individually. Comments share a decision per version.
+function reportGroups(condition: Prisma.Sql) {
+  return Prisma.sql`
+    SELECT "id", "status", "targetType", "targetId", "createdAt", "appeal", "count", COALESCE("urgent", false) AS "urgent", "priority", "reportBurst"
     FROM (
-      SELECT "id",
-        (COUNT(*) OVER (PARTITION BY "targetType", "targetId", "targetVersion", "individual"))::int AS "count",
+      SELECT "id", "status", "targetType", "targetId", "createdAt", ("appealedAt" IS NOT NULL AND "appealResolvedAt" IS NULL) AS "appeal",
+        (COUNT(*) OVER (PARTITION BY "status", "targetType", "targetId", "targetVersion", "individual"))::int AS "count",
         BOOL_OR("category" IN ('THREAT_OR_PRIVACY', 'HATE')) OVER
-          (PARTITION BY "targetType", "targetId", "targetVersion", "individual") AS "urgent",
+          (PARTITION BY "status", "targetType", "targetId", "targetVersion", "individual") AS "urgent",
         COUNT(*) FILTER (WHERE "createdAt" >= CURRENT_TIMESTAMP - INTERVAL '10 minutes')
-          OVER (PARTITION BY "targetType", "targetId", "targetVersion", "individual") >= 3 AS "reportBurst",
+          OVER (PARTITION BY "status", "targetType", "targetId", "targetVersion", "individual") >= 3 AS "reportBurst",
         BOOL_OR(
           ("appealedAt" IS NOT NULL AND "appealResolvedAt" IS NULL)
           OR ("status" = 'PENDING' AND (
@@ -331,28 +341,74 @@ export async function listModerationReports(
               SELECT FROM "ModerationAudit" WHERE "reportId" = reports."id" AND "action" = 'AUTO_HIDE'
             )
           ))
-        ) OVER (PARTITION BY "targetType", "targetId", "targetVersion", "individual") AS "priority",
-        ROW_NUMBER() OVER (PARTITION BY "targetType", "targetId", "targetVersion", "individual"
+        ) OVER (PARTITION BY "status", "targetType", "targetId", "targetVersion", "individual") AS "priority",
+        ROW_NUMBER() OVER (PARTITION BY "status", "targetType", "targetId", "targetVersion", "individual"
           ORDER BY ("hiddenAt" IS NOT NULL) DESC, "id" DESC) AS "position"
       FROM (
-        SELECT *, CASE WHEN "targetType" IN ('PRODUCT', 'BOARD') THEN "id" ELSE 0 END AS "individual"
-        FROM "ModerationReport" WHERE "status" = ${status}::"ModerationReportStatus"
+        SELECT "id","targetType","targetId","status","category","createdAt","appealedAt","appealResolvedAt","targetVersion","hiddenAt", CASE WHEN "targetType" IN ('PRODUCT', 'BOARD') THEN "id" ELSE 0 END AS "individual"
+        FROM "ModerationReport" ${condition}
       ) AS reports
     ) AS grouped
     WHERE "position" = 1
-    )
-    SELECT "id", "count", "urgent", "reportBurst" FROM "groups"
-    ${
-      beforeId === null
-        ? Prisma.empty
-        : Prisma.sql`
-      WHERE ("priority", "id") < (COALESCE((SELECT "priority" FROM "groups" WHERE "id" = ${beforeId}), false), ${beforeId})
-    `
-    }
-    ORDER BY "priority" DESC, "id" DESC LIMIT ${pageSize + 1}
-  `;
+`;
+}
+
+export async function moderationOverview() {
+  const groups = reportGroups(
+    Prisma.sql`WHERE "status"='PENDING' OR ("appealedAt" IS NOT NULL AND "appealResolvedAt" IS NULL)`
+  );
+  const [totals, reports] = await Promise.all([
+    client.$queryRaw<
+      Array<{ pending: number; urgent: number; appeals: number }>
+    >`
+ WITH g AS (${groups})
+ SELECT COUNT(*) FILTER(WHERE "status"='PENDING')::int AS pending,
+ COUNT(*) FILTER(WHERE "status"='PENDING' AND urgent)::int AS urgent,
+ COUNT(*) FILTER(WHERE appeal)::int AS appeals FROM g`,
+    client.$queryRaw<
+      Array<{
+        id: number;
+        targetType: ModerationTargetType;
+        targetId: number;
+        createdAt: Date;
+        urgent: boolean;
+        appeal: boolean;
+        count: number;
+      }>
+    >`
+ WITH g AS (${groups})
+ SELECT id,"targetType","targetId","createdAt",urgent,appeal,count FROM g
+ ORDER BY priority DESC, appeal DESC, urgent DESC, id DESC LIMIT 5`
+  ]);
+  return { ...totals[0], reports };
+}
+
+export async function listModerationReports(
+  status: ModerationReportStatus,
+  beforeId: number | null,
+  target?: ModerationTargetType,
+  priority?: 'urgent' | 'appeal'
+) {
+  const condition = Prisma.sql`WHERE "status" = ${status}::"ModerationReportStatus"
+ ${target ? Prisma.sql`AND "targetType"=${target}::"ModerationTargetType"` : Prisma.empty}`;
+  const groups = await client.$queryRaw<
+    Array<{ id: number; count: number; urgent: boolean; reportBurst: boolean }>
+  >`
+ WITH "groups" AS (${reportGroups(condition)})
+ SELECT "id", "count", "urgent", "reportBurst" FROM "groups"
+ WHERE TRUE
+ ${priority === 'urgent' ? Prisma.sql`AND urgent` : priority === 'appeal' ? Prisma.sql`AND appeal` : Prisma.empty}
+ ${
+   beforeId === null
+     ? Prisma.empty
+     : Prisma.sql`
+ AND ("priority", "id") < (COALESCE((SELECT "priority" FROM "groups" WHERE "id" = ${beforeId}), false), ${beforeId})`
+ }
+ ORDER BY "priority" DESC, "id" DESC LIMIT ${pageSize + 1}
+ `;
   const pageGroups = groups.slice(0, pageSize);
   const page = await client.moderationReport.findMany({
+    select: reportFields,
     where: { id: { in: pageGroups.map(({ id }) => id) } },
     orderBy: { id: 'desc' }
   });
@@ -554,15 +610,17 @@ export async function reviewModerationReport(
         },
         data
       });
-      await tx.moderationAudit.create({
-        data: {
-          reportId: id,
-          adminId,
-          authorId: report.targetAuthorId,
-          action: 'REVIEW',
-          reason: `${action} · ${options.reason ?? ''}`
-        }
-      });
+    }
+    await tx.moderationAudit.create({
+      data: {
+        reportId: id,
+        adminId,
+        authorId: report.targetAuthorId,
+        action: 'REVIEW',
+        reason: `${action} · ${options.reason ?? ''}`
+      }
+    });
+    if (isComment) {
       if (action === 'RESTORE') {
         await tx.moderationAudit.updateMany({
           where: {
@@ -600,7 +658,7 @@ export async function reviewModerationReport(
   });
 }
 
-export async function readCommentEvidence(
+export async function readReportEvidence(
   adminId: number,
   id: number,
   reason: string,
@@ -608,15 +666,14 @@ export async function readCommentEvidence(
 ) {
   return client.$transaction(async (tx) => {
     const report = await tx.moderationReport.findUnique({ where: { id } });
-    if (!report || !isCommentReport(report.targetType))
-      throw new ModerationError(404, 'REPORT_NOT_FOUND');
+    if (!report) throw new ModerationError(404, 'REPORT_NOT_FOUND');
     const group = {
       targetType: report.targetType,
       targetId: report.targetId,
       targetVersion: report.targetVersion
     };
     const reports = await tx.moderationReport.findMany({
-      where: group,
+      where: isCommentReport(report.targetType) ? group : { id },
       orderBy: { id: 'asc' },
       select: {
         id: true,
@@ -626,12 +683,9 @@ export async function readCommentEvidence(
         createdAt: true
       }
     });
-    const [target] = await findTargets(
-      tx,
-      report.targetType,
-      [report.targetId],
-      true
-    );
+    const [target] = isCommentReport(report.targetType)
+      ? await findTargets(tx, report.targetType, [report.targetId], true)
+      : [];
     const audit = await tx.moderationAudit.findMany({
       where: { reportId: { in: reports.map((entry) => entry.id) } },
       orderBy: { id: 'desc' },
@@ -647,6 +701,7 @@ export async function readCommentEvidence(
       }
     });
     return {
+      title: report.snapshotTitle,
       snapshot: report.snapshotText,
       current: target?.description ?? null,
       currentVersion: target?.moderationVersion ?? null,

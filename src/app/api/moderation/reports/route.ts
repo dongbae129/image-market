@@ -72,6 +72,21 @@ export function GET(req: NextRequest) {
     if (rawCursor !== null && beforeId === null) {
       return moderationJson({ error: 'INVALID_CURSOR' }, 400);
     }
-    return moderationJson(await listModerationReports(status, beforeId));
+    const filters = z
+      .object({
+        target: z.enum(ModerationTargetType).optional(),
+        priority: z.enum(['urgent', 'appeal']).optional()
+      })
+      .safeParse(Object.fromEntries(req.nextUrl.searchParams));
+    if (!filters.success)
+      return moderationJson({ error: 'INVALID_FILTER' }, 400);
+    return moderationJson(
+      await listModerationReports(
+        status,
+        beforeId,
+        filters.data.target,
+        filters.data.priority
+      )
+    );
   });
 }

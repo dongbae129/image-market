@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { privateApi } from '@libs/client/axiosIntercepotr';
 import {
   commentReportCategories,
+  isCommentReport,
   type CommentReportCategory,
   type ModerationAction,
   type ModerationReportView
@@ -17,6 +18,7 @@ export type ReviewRequest = {
 };
 
 type Evidence = {
+  title?: string | null;
   snapshot: string | null;
   current: string | null;
   currentVersion: number | null;
@@ -36,7 +38,7 @@ type Evidence = {
 
 const field = 'w-full rounded border border-slate-300 p-2';
 const button =
-  'rounded border border-slate-300 px-3 py-1.5 disabled:opacity-50';
+  'rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 font-medium text-indigo-700 hover:bg-indigo-100 disabled:opacity-50';
 
 export default function CommentReportReview({
   report,
@@ -79,6 +81,7 @@ export default function CommentReportReview({
     }
   }
 
+  const comment = isCommentReport(report.targetType);
   const labels = {
     DISMISS: report.target.state === 'AUTO_HIDDEN' ? '공개 복구' : '위반 없음',
     HIDE: report.appealPending ? '이의제기 기각' : '숨김 확정',
@@ -105,6 +108,7 @@ export default function CommentReportReview({
           >
             원문 닫기
           </button>
+          {evidence.title && <strong>{evidence.title}</strong>}
           <p className="whitespace-pre-wrap break-words">
             신고 당시 본문 · {evidence.snapshot ?? '보관된 본문 없음'}
           </p>
@@ -119,16 +123,18 @@ export default function CommentReportReview({
               이의제기 · {evidence.appeal}
             </p>
           )}
-          <ul className="space-y-1">
-            {evidence.reports.map((entry) => (
-              <li key={entry.id} className="whitespace-pre-wrap break-words">
-                {entry.category
-                  ? commentReportCategories[entry.category]
-                  : '유형 미지정'}
-                {entry.reason && ` · ${entry.reason}`}
-              </li>
-            ))}
-          </ul>
+          {comment && (
+            <ul className="space-y-1">
+              {evidence.reports.map((entry) => (
+                <li key={entry.id} className="whitespace-pre-wrap break-words">
+                  {entry.category
+                    ? commentReportCategories[entry.category]
+                    : '유형 미지정'}
+                  {entry.reason && ` · ${entry.reason}`}
+                </li>
+              ))}
+            </ul>
+          )}
           <ul className="space-y-1 text-xs">
             {evidence.audit.map((entry) => (
               <li key={entry.id} className="whitespace-pre-wrap break-words">
@@ -160,7 +166,7 @@ export default function CommentReportReview({
       {actions.length > 0 && (
         <>
           <label className="block">
-            작성자에게 표시할 검토 사유
+            {comment ? '작성자에게 표시할 검토 사유' : '검토 사유'} (3자 이상)
             <textarea
               className={field}
               rows={2}
@@ -169,7 +175,8 @@ export default function CommentReportReview({
               onChange={(event) => setReviewReason(event.target.value)}
             />
           </label>
-          {(actions.includes('HIDE') || actions.includes('VIOLATION')) &&
+          {comment &&
+            (actions.includes('HIDE') || actions.includes('VIOLATION')) &&
             !report.appealPending && (
               <div className="flex flex-wrap items-center gap-2">
                 <label>
@@ -211,7 +218,13 @@ export default function CommentReportReview({
                 type="button"
                 className={button}
                 disabled={disabled || reviewReason.trim().length < 3}
-                onClick={() =>
+                onClick={() => {
+                  if (
+                    !comment &&
+                    action === 'DISMISS' &&
+                    !window.confirm('검토를 완료하고 보관한 원문을 삭제할까요?')
+                  )
+                    return;
                   submit({
                     action,
                     reason: reviewReason.trim(),
@@ -223,8 +236,8 @@ export default function CommentReportReview({
                           restrictionDays
                         })
                       })
-                  })
-                }
+                  });
+                }}
               >
                 {labels[action]}
               </button>

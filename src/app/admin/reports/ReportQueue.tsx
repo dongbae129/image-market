@@ -1,42 +1,25 @@
 'use client';
-
-import {
-  QueryClient,
-  useInfiniteQuery,
-  useMutation,
-  useQueryClient
-} from '@tanstack/react-query';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import axios from 'axios';
-import { useState } from 'react';
 import { privateApi } from '@libs/client/axiosIntercepotr';
-import { useCurrentUser } from '@libs/client/useCurrentUser';
 import {
   commentReportCategories,
   isCommentReport,
   type ModerationAction,
   type ModerationReportView
 } from '@libs/moderationTypes';
+import {
+  Badge,
+  panel,
+  button,
+  targets,
+  actions as outcomes,
+  dateTime
+} from '../common';
 import CommentReportReview, { type ReviewRequest } from './CommentReportReview';
 
-type ReportPage = {
-  reports: ModerationReportView[];
-  nextCursor: number | null;
-};
-type QueueStatus = ModerationReportView['status'];
-
-const targetLabels = {
-  PRODUCT: '상품',
-  BOARD: '게시글',
-  PRODUCT_COMMENT: '상품 댓글',
-  BOARD_COMMENT: '게시글 댓글'
-};
-
-const actionLabels = {
-  DISMISS: '검토 완료',
-  HIDE: '숨김',
-  RESTORE: '복구',
-  VIOLATION: '위반 확인'
-};
 const publicQueryKeys = new Set([
   'getProducts',
   'getSearchProducts',
@@ -48,263 +31,267 @@ const publicQueryKeys = new Set([
   'getProductComments',
   'board-comments'
 ]);
-const buttonClass =
-  'rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-100 focus-visible:outline focus-visible:outline-indigo-600 disabled:opacity-50';
 
-export function ReportsAccess() {
-  const currentUser = useCurrentUser();
-  if (currentUser.isPending)
-    return (
-      <p role="status" className="mt-5">
-        관리 권한을 확인하는 중입니다.
-      </p>
-    );
-  if (currentUser.isError)
-    return (
-      <p role="alert" className="mt-5">
-        관리 권한을 확인하지 못했습니다.
-      </p>
-    );
-  if (!currentUser.data?.user || !currentUser.data.canModerate)
-    return <p className="mt-5">신고를 검토할 권한이 필요합니다.</p>;
-  return <ReportQueue key={currentUser.data.user.id} />;
-}
+type Filters = {
+  status: 'PENDING' | 'RESOLVED';
+  target?: keyof typeof targets;
+  priority?: 'urgent' | 'appeal';
+  beforeId: number | null;
+};
+type Props = {
+  reports: ModerationReportView[];
+  filters: Filters;
+  nextCursor: number | null;
+  id: number | null;
+};
 
-export default function ReportQueue() {
-  const [status, setStatus] = useState<QueueStatus>('PENDING');
-  const queryClient = useQueryClient();
-  const [reportCache] = useState(() => new QueryClient());
-  const queue = useInfiniteQuery(
-    {
-      queryKey: ['moderation-reports', status],
-      initialPageParam: null as number | null,
-      queryFn: async ({ pageParam, signal }) => {
-        const response = await privateApi.get<ReportPage>(
-          '/api/moderation/reports',
-          {
-            params: { status, beforeId: pageParam },
-            signal
-          }
-        );
-        return response.data;
-      },
-      getNextPageParam: (page) => page.nextCursor ?? undefined,
-      gcTime: 0,
-      retry: false
-    },
-    reportCache
-  );
-  const mutation = useMutation({
-    mutationFn: ({ id, ...input }: { id: number } & ReviewRequest) =>
-      privateApi.patch(`/api/moderation/reports/${id}`, input),
-    onError: async (error) => {
-      if (axios.isAxiosError(error) && error.response?.status === 409) {
-        await reportCache.invalidateQueries({
-          queryKey: ['moderation-reports']
-        });
-      }
-    },
-    onSuccess: async () => {
-      await Promise.all([
-        reportCache.invalidateQueries({ queryKey: ['moderation-reports'] }),
-        queryClient.invalidateQueries({
-          predicate: ({ queryKey: [key] }) =>
-            typeof key === 'string' && publicQueryKeys.has(key),
-          refetchType: 'none'
-        })
-      ]);
-    }
-  });
-  const mutationAuthError =
-    axios.isAxiosError(mutation.error) &&
-    [401, 403].includes(mutation.error.response?.status ?? 0);
-  const reports =
-    queue.isError || mutationAuthError
-      ? []
-      : (queue.data?.pages.flatMap((page) => page.reports) ?? []);
+function Review({
+  report,
+  disabled,
+  submit
+}: {
+  report: ModerationReportView;
+  disabled: boolean;
+  submit: (input: ReviewRequest) => void;
+}) {
+  const pending = report.status === 'PENDING';
+  const active = report.target.exists && !report.target.authorDeleted;
+  const actions: ModerationAction[] = pending ? ['DISMISS'] : [];
+  const comment = isCommentReport(report.targetType);
+  if (
+    pending &&
+    active &&
+    report.target.isCurrentVersion !== false &&
+    (!report.target.hidden || report.target.state === 'AUTO_HIDDEN')
+  )
+    actions.push('HIDE');
+  if (!pending && report.appealPending) actions.push('HIDE');
+  if (
+    pending &&
+    comment &&
+    (!active || report.target.isCurrentVersion === false)
+  )
+    actions.push('VIOLATION');
+  if (report.target.canRestore) actions.push('RESTORE');
 
   return (
-    <section className="mt-5 space-y-4">
-      <div role="group" aria-label="신고 처리 상태" className="flex gap-2">
-        {(['PENDING', 'RESOLVED'] as const).map((value) => (
-          <button
-            key={value}
-            type="button"
-            aria-pressed={status === value}
-            className={`${buttonClass} aria-pressed:border-indigo-600 aria-pressed:text-indigo-700`}
-            onClick={() => {
-              if (!mutation.isPending) mutation.reset();
-              setStatus(value);
-            }}
-          >
-            {value === 'PENDING' ? '검토 대기' : '처리 완료'}
-          </button>
-        ))}
-      </div>
-      {queue.isPending && (
-        <p role="status" className="text-sm text-slate-600">
-          신고를 불러오는 중입니다.
+    <div className="space-y-4 break-words">
+      <Badge
+        done={!pending}
+        appeal={report.appealPending}
+        urgent={report.urgent}
+      />
+      <h2 className="text-xl font-bold">
+        {targets[report.targetType]} #{report.targetId}
+      </h2>
+      <p className="text-sm text-slate-500">
+        신고 #{report.id} · {dateTime(report.createdAt)} ·{' '}
+        {comment
+          ? '버전 ' + (report.targetVersion ?? 0)
+          : '신고자 #' + report.reporterId}
+      </p>
+      {!active && <p>삭제된 항목</p>}
+      {report.outcome && (
+        <p className="text-sm">처리 결과 · {outcomes[report.outcome]}</p>
+      )}
+      {comment && (
+        <p className="text-sm text-indigo-700">
+          {[
+            report.reportBurst && '단시간 신고 집중',
+            report.target.state === 'AUTO_HIDDEN' && '임시 블라인드',
+            report.target.isCurrentVersion === false && '이전 댓글 버전',
+            report.category && commentReportCategories[report.category]
+          ]
+            .filter(Boolean)
+            .join(' · ')}
         </p>
       )}
-      {queue.isError && (
-        <div
-          role="alert"
-          className="flex items-center gap-2 text-sm text-rose-700"
-        >
-          신고 목록을 불러오지 못했습니다.
-          <button
-            type="button"
-            className={buttonClass}
-            onClick={() => void queue.refetch()}
+      {report.reason && (
+        <p className="whitespace-pre-wrap rounded-xl bg-slate-50 p-4 text-sm">
+          신고 사유 · {report.reason}
+        </p>
+      )}
+      <CommentReportReview
+        report={report}
+        actions={actions}
+        disabled={disabled}
+        submit={submit}
+      />
+    </div>
+  );
+}
+
+export default function ReportQueue({
+  reports,
+  filters,
+  id,
+  nextCursor
+}: Props) {
+  const router = useRouter();
+  const client = useQueryClient();
+  function url(values: Partial<Filters> & { id?: number } = {}) {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries({ ...filters, ...values }))
+      if (value) params.set(key, String(value));
+    return '/admin/reports?' + params;
+  }
+  const mutation = useMutation({
+    mutationFn: ({ id, ...input }: { id: number } & ReviewRequest) =>
+      privateApi.patch('/api/moderation/reports/' + id, input),
+    onError: (error) => {
+      if (
+        axios.isAxiosError(error) &&
+        [401, 403, 409].includes(error.response?.status ?? 0)
+      )
+        router.refresh();
+    },
+    onSuccess: () => {
+      void client.invalidateQueries({
+        predicate: ({ queryKey: [key] }) =>
+          typeof key === 'string' && publicQueryKeys.has(key),
+        refetchType: 'none'
+      });
+      router.refresh();
+    }
+  });
+  const selected = id ? reports.find((r) => r.id === id) : reports[0];
+  if (
+    axios.isAxiosError(mutation.error) &&
+    [401, 403].includes(mutation.error.response?.status ?? 0)
+  )
+    return <p role="alert">관리 권한을 확인해 주세요.</p>;
+  return (
+    <div className="space-y-4">
+      <div className={'flex flex-wrap gap-2 ' + (id ? 'hidden md:flex' : '')}>
+        {(
+          [
+            ['PENDING', '처리 대기', undefined],
+            ['PENDING', '긴급 검토', 'urgent'],
+            ['RESOLVED', '이의제기', 'appeal'],
+            ['RESOLVED', '처리 완료', undefined]
+          ] as const
+        ).map(([status, label, priority]) => (
+          <Link
+            key={label}
+            href={url({ status, priority, beforeId: null })}
+            aria-current={
+              filters.status === status && filters.priority === priority
+                ? 'page'
+                : undefined
+            }
+            className={
+              button +
+              ' aria-[current=page]:border-indigo-500 aria-[current=page]:bg-indigo-50 aria-[current=page]:text-indigo-700'
+            }
           >
-            다시 불러오기
-          </button>
-        </div>
-      )}
-      {queue.isSuccess && !reports.length && (
-        <p className="text-sm text-slate-600">표시할 신고가 없습니다.</p>
-      )}
+            {label}
+          </Link>
+        ))}
+        <select
+          aria-label="신고 대상"
+          className={button + ' sm:ml-auto'}
+          value={filters.target ?? ''}
+          onChange={(e) =>
+            router.push(
+              url({
+                target: e.target.value as Filters['target'],
+                beforeId: null
+              })
+            )
+          }
+        >
+          <option value="">모든 대상</option>
+          {Object.entries(targets).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
       {mutation.isError && (
-        <p role="alert" className="text-sm text-rose-700">
+        <p role="alert" className="text-rose-700">
           신고를 처리하지 못했습니다. 목록을 확인한 뒤 다시 시도해 주세요.
         </p>
       )}
       {mutation.isSuccess && (
-        <p role="status" className="text-sm text-slate-600">
+        <p role="status" className="text-emerald-700">
           신고 처리 결과를 저장했습니다.
         </p>
       )}
-      {reports.length > 0 && (
-        <ul className="space-y-3">
-          {reports.map((report) => {
-            const pending = report.status === 'PENDING';
-            const active = report.target.exists && !report.target.authorDeleted;
-            const actions: ModerationAction[] = pending ? ['DISMISS'] : [];
-            const comment = isCommentReport(report.targetType);
-            if (
-              pending &&
-              active &&
-              report.target.isCurrentVersion !== false &&
-              (!report.target.hidden || report.target.state === 'AUTO_HIDDEN')
-            )
-              actions.push('HIDE');
-            if (!pending && report.appealPending) actions.push('HIDE');
-            if (
-              pending &&
-              comment &&
-              (!active || report.target.isCurrentVersion === false)
-            )
-              actions.push('VIOLATION');
-            if (report.target.canRestore) actions.push('RESTORE');
-
-            return (
-              <li
-                key={report.id}
-                className="space-y-3 rounded-xl border border-slate-200 bg-white p-4"
+      <div className="grid items-start gap-5 md:grid-cols-[2fr_3fr]">
+        <div className={id ? 'hidden md:block' : ''}>
+          <div className={panel + ' divide-y divide-slate-100 overflow-hidden'}>
+            {reports.map((r) => (
+              <Link
+                key={r.id}
+                prefetch={false}
+                href={url({ id: r.id })}
+                aria-current={r.id === selected?.id ? 'true' : undefined}
+                className="block border-l-4 border-transparent p-4 hover:bg-slate-50 md:aria-[current=true]:border-indigo-600 md:aria-[current=true]:bg-indigo-50"
               >
-                <div>
-                  <h2 className="font-semibold text-slate-900">
-                    {targetLabels[report.targetType]} #{report.targetId}
-                  </h2>
-                  <p className="mt-1 text-xs text-slate-600">
-                    {comment
-                      ? `신고 ${report.reportCount ?? 1}건 · 버전 ${report.targetVersion ?? 0}`
-                      : `신고자 #${report.reporterId}`}{' '}
-                    ·{' '}
-                    {new Date(report.createdAt).toLocaleString('ko-KR', {
-                      timeZone: 'Asia/Seoul'
-                    })}
-                    {report.outcome && ` · ${actionLabels[report.outcome]}`}
-                  </p>
-                  {(report.target.authorDeleted || !report.target.exists) && (
-                    <p className="mt-1 text-xs text-slate-600">삭제된 항목</p>
-                  )}
-                  {comment && (
-                    <p className="mt-1 text-xs text-slate-600">
-                      {[
-                        report.urgent && '우선 검토',
-                        report.reportBurst && '단시간 신고 집중',
-                        report.target.state === 'AUTO_HIDDEN' &&
-                          '임시 블라인드',
-                        report.target.isCurrentVersion === false &&
-                          '이전 댓글 버전',
-                        report.appealPending && '이의제기 검토 대기',
-                        report.category &&
-                          commentReportCategories[report.category]
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </p>
-                  )}
-                </div>
-                {report.reason && (
-                  <p className="whitespace-pre-wrap break-words text-sm text-slate-700">
-                    신고 사유 · {report.reason}
-                  </p>
-                )}
-                {(report.snapshotTitle || report.snapshotText) && (
-                  <details className="space-y-2 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
-                    <summary className="cursor-pointer font-medium">
-                      신고 당시 내용
-                    </summary>
-                    {report.snapshotTitle && (
-                      <p className="font-medium">{report.snapshotTitle}</p>
-                    )}
-                    <p className="whitespace-pre-wrap break-words">
-                      {report.snapshotText}
-                    </p>
-                  </details>
-                )}
-                {comment ? (
-                  <CommentReportReview
-                    report={report}
-                    actions={actions}
-                    disabled={mutation.isPending}
-                    submit={(input) =>
-                      mutation.mutate({ id: report.id, ...input })
-                    }
+                <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-semibold">
+                  {targets[r.targetType]} #{r.targetId}
+                  <Badge
+                    urgent={r.urgent}
+                    done={r.status === 'RESOLVED'}
+                    appeal={r.appealPending}
                   />
-                ) : (
-                  actions.length > 0 && (
-                    <div className="flex flex-wrap gap-2">
-                      {actions.map((action) => (
-                        <button
-                          key={action}
-                          type="button"
-                          className={buttonClass}
-                          disabled={mutation.isPending}
-                          onClick={() => {
-                            if (
-                              action === 'DISMISS' &&
-                              !window.confirm(
-                                '검토를 완료하고 보관한 원문을 삭제할까요?'
-                              )
-                            )
-                              return;
-                            mutation.mutate({ id: report.id, action });
-                          }}
-                        >
-                          {actionLabels[action]}
-                        </button>
-                      ))}
-                    </div>
-                  )
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {reports.length > 0 && queue.hasNextPage && (
-        <button
-          type="button"
-          className={buttonClass}
-          disabled={queue.isFetching}
-          onClick={() => void queue.fetchNextPage()}
+                </div>
+                <p className="mt-2 text-xs text-slate-500">
+                  신고 {r.reportCount ?? 1}건 · {dateTime(r.createdAt)}
+                </p>
+              </Link>
+            ))}
+            {!reports.length && (
+              <p className="p-6 text-sm text-slate-500">
+                표시할 신고가 없습니다.
+              </p>
+            )}
+          </div>
+          <div className="mt-3 flex gap-2">
+            {filters.beforeId && (
+              <Link className={button} href={url({ beforeId: null })}>
+                첫 페이지
+              </Link>
+            )}
+            {nextCursor && (
+              <Link className={button} href={url({ beforeId: nextCursor })}>
+                다음 페이지 →
+              </Link>
+            )}
+          </div>
+        </div>
+        <section
+          className={
+            panel +
+            ' min-w-0 p-5 md:sticky md:top-5 md:block md:max-h-[calc(100vh-2.5rem)] md:overflow-y-auto sm:p-6 ' +
+            (!id ? 'hidden' : '')
+          }
         >
-          더 불러오기
-        </button>
-      )}
-    </section>
+          <Link
+            className="mb-5 block text-sm font-semibold text-indigo-700 md:hidden"
+            href={url()}
+          >
+            ← 신고 목록
+          </Link>
+          {selected ? (
+            <Review
+              key={[selected.id, selected.outcome, selected.appealPending].join(
+                '-'
+              )}
+              report={selected}
+              disabled={mutation.isPending}
+              submit={(input) => mutation.mutate({ id: selected.id, ...input })}
+            />
+          ) : (
+            <p className="text-sm text-slate-500">
+              {id
+                ? '현재 목록에 해당 신고가 없습니다.'
+                : '신고를 선택해 주세요.'}
+            </p>
+          )}
+        </section>
+      </div>
+    </div>
   );
 }

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { parseModerationId } from '@libs/server/moderationAccess';
-import { readCommentEvidence } from '@libs/server/moderation';
+import { readReportEvidence } from '@libs/server/moderation';
 import {
   moderationJson,
   moderationResponse,
@@ -22,7 +22,7 @@ export function POST(
     if (!reportId || !input.success)
       return moderationJson({ error: 'INVALID_EVIDENCE_REQUEST' }, 400);
     return moderationJson(
-      await readCommentEvidence(
+      await readReportEvidence(
         userId,
         reportId,
         input.data.reason,

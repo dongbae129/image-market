@@ -105,5 +105,5 @@ export async function proxy(request: NextRequest) {
 // 미들웨어를 거칠 경로만 매칭하여 성능 최적화
 // matcher: ['/', '/profile/:path*']
 export const config = {
-  matcher: ['/', '/profile/:path*', '/signin', '/signup']
+  matcher: ['/', '/profile/:path*', '/admin/:path*', '/signin', '/signup']
 };

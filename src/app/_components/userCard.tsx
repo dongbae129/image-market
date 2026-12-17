@@ -54,6 +54,15 @@ const UserCard = () => {
           </button>
         </div>
 
+        {data?.canModerate && (
+          <Link
+            href="/admin"
+            prefetch={false}
+            className="block text-sm font-semibold text-indigo-700"
+          >
+            관리자 대시보드 →
+          </Link>
+        )}
         <dl className="grid grid-cols-2 divide-x divide-slate-200 rounded-xl bg-slate-50 px-1 py-2.5">
           <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 px-3">
             <dt className="text-xs font-medium text-slate-600">코인</dt>

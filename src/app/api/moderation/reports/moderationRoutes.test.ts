@@ -334,6 +334,40 @@ describe('moderation report endpoints', () => {
     });
   });
 
+  it.each(['PRODUCT', 'BOARD'] as const)(
+    'requires an audited request for %s evidence',
+    async (targetType) => {
+      const item = report({ targetType, snapshotTitle: 'Private title' });
+      tx.moderationReport.findUnique.mockResolvedValue(item);
+      const response = await readEvidence(
+        makeRequest('POST', { reason: 'Evidence review' }),
+        { params: Promise.resolve({ reportId: '50' }) }
+      );
+      expect(await response.json()).toMatchObject({
+        title: 'Private title',
+        snapshot: 'Reported original'
+      });
+      expect(tx.moderationReport.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 50 } })
+      );
+      expect(tx.moderationAudit.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          action: 'EVIDENCE_VIEW',
+          adminId: 99,
+          reportId: 50
+        })
+      });
+    }
+  );
+  it.each(['priority=invalid', 'target=invalid'])(
+    'rejects invalid filter %s',
+    async (query) => {
+      expect(
+        (await GET(new NextRequest(reportsUrl + '?' + query))).status
+      ).toBe(400);
+      expect(client.$queryRaw).not.toHaveBeenCalled();
+    }
+  );
   it('denies restore of an author-deleted comment', async () => {
     tx.moderationReport.findUnique.mockResolvedValue(
       report({ status: 'RESOLVED', outcome: 'HIDE', hiddenAt: now })
@@ -413,6 +447,7 @@ describe('moderation report endpoints', () => {
       target: { exists: false, parentId: 4 }
     });
     expect(client.moderationReport.findMany).toHaveBeenCalledWith({
+      select: expect.not.objectContaining({ snapshotText: true }),
       where: {
         id: { in: Array.from({ length: 20 }, (_, index) => 50 - index) }
       },

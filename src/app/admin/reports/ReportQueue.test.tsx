@@ -8,6 +8,9 @@ jest.mock('@libs/client/axiosIntercepotr', () => ({
   privateApi: { get: jest.fn(), patch: jest.fn() }
 }));
 
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ refresh: jest.fn(), push: jest.fn() })
+}));
 const pending: ModerationReportView = {
   id: 18,
   targetType: 'BOARD_COMMENT',
@@ -31,16 +34,18 @@ const pending: ModerationReportView = {
 };
 
 function renderQueue(report: ModerationReportView) {
-  jest
-    .mocked(privateApi.get)
-    .mockResolvedValue({ data: { reports: [report], nextCursor: null } });
   return render(
     <QueryClientProvider
       client={
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <ReportQueue />
+      <ReportQueue
+        reports={[report]}
+        id={report.id}
+        filters={{ status: report.status, beforeId: null }}
+        nextCursor={null}
+      />
     </QueryClientProvider>
   );
 }
@@ -78,23 +83,23 @@ test('cannot offer restoration for a comment already deleted by the author', asy
 
 test('offers restoration only on the report that still owns the hide decision', async () => {
   const resolved = { ...pending, status: 'RESOLVED', outcome: 'HIDE' } as const;
-  jest.mocked(privateApi.get).mockResolvedValue({
-    data: {
-      reports: [
-        { ...resolved, target: { ...pending.target, hidden: true } },
-        {
-          ...resolved,
-          id: 19,
-          target: { ...pending.target, hidden: true, canRestore: true }
-        }
-      ],
-      nextCursor: null
+  const reports = [
+    { ...resolved, target: { ...pending.target, hidden: true } },
+    {
+      ...resolved,
+      id: 19,
+      target: { ...pending.target, hidden: true, canRestore: true }
     }
-  });
+  ];
   jest.mocked(privateApi.patch).mockResolvedValue({ data: {} });
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ReportQueue />
+      <ReportQueue
+        reports={reports}
+        id={19}
+        filters={{ status: 'RESOLVED', beforeId: null }}
+        nextCursor={null}
+      />
     </QueryClientProvider>
   );
   const [reason] = await screen.findAllByRole('textbox', { name: /검토 사유/ });
@@ -108,5 +113,32 @@ test('offers restoration only on the report that still owns the hide decision', 
         reason: '복구 사유'
       }
     )
+  );
+});
+
+test('keeps the report text out of the initial detail and preserves filters in links', () => {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ReportQueue
+        reports={[pending]}
+        id={null}
+        filters={{
+          status: 'PENDING',
+          priority: 'urgent',
+          target: 'BOARD_COMMENT',
+          beforeId: 25
+        }}
+        nextCursor={18}
+      />
+    </QueryClientProvider>
+  );
+  expect(screen.queryByText(/검토해야 하는 댓글/)).toBeNull();
+  expect(screen.getByRole('link', { name: /게시글 댓글/ })).toHaveAttribute(
+    'href',
+    '/admin/reports?status=PENDING&priority=urgent&target=BOARD_COMMENT&beforeId=25&id=18'
+  );
+  expect(screen.getByRole('link', { name: /다음 페이지/ })).toHaveAttribute(
+    'href',
+    '/admin/reports?status=PENDING&priority=urgent&target=BOARD_COMMENT&beforeId=18'
   );
 });

@@ -26,7 +26,7 @@ type CommentChange = { type: 'edit'; description: string } | { type: 'delete' };
 type CommentResult = { ok: boolean; commentCount?: number };
 type BoardCache = {
   board?: {
-    boardChat: Array<{ id: number; description?: string }>;
+    boardChat?: Array<{ id: number; description?: string }>;
     commentCount: number;
     visibleCommentCount?: number;
   };
@@ -66,7 +66,7 @@ export function useComments(
     initialPageParam: 0 as number | string,
     getNextPageParam: (lastPage) => lastPage.nextCursor,
     enabled: Boolean(parentId),
-    ...(previewFirstPage && { refetchOnMount: false })
+    ...((parent === 'board' || previewFirstPage) && { refetchOnMount: false })
   });
 }
 
@@ -81,13 +81,19 @@ export async function updateBoardCommentCache(
   client.setQueryData<BoardCache>(queryKey, (current) => {
     if (!current?.board) return current;
     const { board } = current;
-    const boardChat = change
-      ? updateComments(board.boardChat, change.id, change)
-      : board.boardChat;
+    const boardChat =
+      change && board.boardChat
+        ? updateComments(board.boardChat, change.id, change)
+        : board.boardChat;
     const visibleCount =
       count ??
       (change?.type === 'delete'
-        ? Math.max(0, (board.visibleCommentCount ?? board.boardChat.length) - 1)
+        ? Math.max(
+            0,
+            (board.visibleCommentCount ??
+              board.boardChat?.length ??
+              board.commentCount) - 1
+          )
         : board.visibleCommentCount);
     return {
       ...current,

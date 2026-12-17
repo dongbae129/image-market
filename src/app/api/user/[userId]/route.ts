@@ -65,29 +65,34 @@ export const GET = async (_request: NextRequest, { params }: Props) => {
     const isOwner =
       ownerCandidate && isActiveSessionAccount(publicUser, auth.sessionVersion);
 
-    return NextResponse.json({
-      ok: true,
-      user: isOwner
-        ? {
-            id: publicUser.id,
-            name: publicUser.name,
-            image: publicUser.image,
-            following: publicUser.following,
-            followed: publicUser.followed,
-            email: publicUser.email,
-            emailActive: publicUser.emailActive,
-            coin: publicUser.coin,
-            bonusCoupon: publicUser.bonusCoupon,
-            providerType: publicUser.socialUser?.type ?? 'LOCAL'
-          }
-        : {
-            id: publicUser.id,
-            name: publicUser.name,
-            image: publicUser.image,
-            following: publicUser.following,
-            followed: publicUser.followed
-          }
-    });
+    return NextResponse.json(
+      {
+        ok: true,
+        user: isOwner
+          ? {
+              id: publicUser.id,
+              name: publicUser.name,
+              image: publicUser.image,
+              following: publicUser.following,
+              followed: publicUser.followed,
+              email: publicUser.email,
+              emailActive: publicUser.emailActive,
+              coin: publicUser.coin,
+              bonusCoupon: publicUser.bonusCoupon,
+              providerType: publicUser.socialUser?.type ?? 'LOCAL'
+            }
+          : {
+              id: publicUser.id,
+              name: publicUser.name,
+              image: publicUser.image,
+              following: publicUser.following,
+              followed: publicUser.followed
+            }
+      },
+      isOwner
+        ? { headers: { 'Cache-Control': 'private, no-store' } }
+        : undefined
+    );
   } catch (error) {
     console.error('Failed to load the public user profile:', error);
     return NextResponse.json(

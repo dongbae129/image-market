@@ -1,41 +1,16 @@
 'use client';
-import { privateApi } from '@libs/client/axiosIntercepotr';
-import { useCurrentUser } from '@libs/client/useCurrentUser';
 import { profileAvatarSrc } from '@libs/profileAvatar';
-import { User } from '@prisma/client';
-import { useQuery } from '@tanstack/react-query';
+import { useProfileUser } from '@app/profile/_lib/useProfileUser';
 import Link from 'next/link';
 type Props = {
   name: string;
-  ownerEmail?: User['email'];
 };
-type ProfileUser = Pick<
-  User,
-  'id' | 'name' | 'image' | 'followed' | 'following'
-> &
-  Partial<Pick<User, 'email' | 'emailActive' | 'coin' | 'bonusCoupon'>>;
-type UserResponse = {
-  ok: boolean;
-  user: ProfileUser;
-};
-export default function UserInfo({ name, ownerEmail }: Props) {
+export default function UserInfo({ name }: Props) {
   const tags = ['이건', '나중에', '테스트', '할게'];
-  const { data: currentUser } = useCurrentUser();
-
-  const { data } = useQuery<UserResponse>({
-    queryKey: ['userInfo', name],
-    queryFn: async () => {
-      const res = await privateApi(`/api/user/${name}`);
-      return res.data;
-    }
-  });
-  if (!data?.user) return null;
-  const owner =
-    currentUser?.ok && currentUser.user?.id === data.user.id
-      ? currentUser.user
-      : undefined;
-  const profile = owner ?? data.user;
-  const email = currentUser === undefined ? ownerEmail : owner?.email;
+  const { data } = useProfileUser(name);
+  if (!data?.ok) return null;
+  const profile = data.user;
+  const email = profile.email;
   return (
     <section className="flex flex-col items-center text-center pb-10 border-b border-slate-200/80">
       {/* 프로필 이미지 */}
@@ -72,14 +47,14 @@ export default function UserInfo({ name, ownerEmail }: Props) {
         <div>
           <span>팔로워 </span>
           <span className="font-semibold text-slate-800">
-            {data?.user?.followed}
+            {profile.followed}
           </span>
         </div>
         <div className="w-px h-3 bg-slate-200" />
         <div>
           <span>팔로잉 </span>
           <span className="font-semibold text-slate-800">
-            {data?.user?.following}
+            {profile.following}
           </span>
         </div>
       </div>
@@ -89,7 +64,7 @@ export default function UserInfo({ name, ownerEmail }: Props) {
         <button className="px-4 py-1.5 bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 rounded-full text-xs font-medium transition duration-150">
           공유
         </button>
-        {owner && (
+        {email !== undefined && (
           <Link
             href="/profile/settings"
             className="rounded-full border border-slate-200 bg-white px-4 py-1.5 text-xs font-medium text-slate-700 transition duration-150 hover:bg-slate-100"

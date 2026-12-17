@@ -15,7 +15,7 @@ const backgroundRequest: SessionRequestConfig = {
   redirectOnAuthFailure: false
 };
 
-export const useCurrentUser = () =>
+export const useCurrentUser = (enabled = true) =>
   useQuery({
     queryKey: ['userInfo'],
     queryFn: async () => {
@@ -34,5 +34,6 @@ export const useCurrentUser = () =>
         throw error;
       }
     },
-    staleTime: 30_000
+    staleTime: 30_000,
+    enabled
   });

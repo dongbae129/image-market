@@ -1,7 +1,7 @@
 import type { User } from '@prisma/client';
 import { cookies } from 'next/headers';
 
-type ProfileResponse =
+export type ProfileResponse =
   | { ok: false }
   | {
       ok: true;
@@ -20,12 +20,6 @@ export const getUserInfo = async (userId: string) => {
         }
       : { next: { tags: ['userInfo', userId] } }
   );
-  const data: ProfileResponse = await res.json();
-  if (!data.ok) return { profile: data };
-
-  const { id, name, image, followed, following, email } = data.user;
-  return {
-    profile: { ok: true, user: { id, name, image, followed, following } },
-    ownerEmail: email
-  };
+  if (!res.ok && res.status !== 404) throw new Error('Failed to load profile');
+  return (await res.json()) as ProfileResponse;
 };

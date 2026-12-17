@@ -7,6 +7,7 @@ import sanitizeHtml from 'sanitize-html';
 import { ChevronLeft, ChevronRight, Eye, MessageCircle, X } from 'lucide-react';
 import { useComments } from '@libs/client/comments';
 import { useCurrentUser } from '@libs/client/useCurrentUser';
+import ReportButton from '@components/ReportButton';
 import axios from 'axios';
 import { useInView } from 'react-intersection-observer';
 import UserInfocard from '@app/board/[id]/_component/UserInfocard';
@@ -41,7 +42,7 @@ type BoardDetailResponse = {
       image: string | null;
       deletionStatus?: string;
     };
-    boardChat: { id: number; description: string }[];
+    boardChat?: { id: number; description: string }[];
     boardHit: { hit: number } | null;
     boardTag: { hashtag: string } | null;
     images: BoardImage[];
@@ -60,6 +61,10 @@ export const formatDate = (value: Date | string) =>
   }).format(new Date(value));
 
 export default function BoardDetailPage({ boardId }: Props) {
+  useEffect(() => {
+    const page = document.scrollingElement ?? document.documentElement;
+    page.scrollTop = 0;
+  }, [boardId]);
   const [selectedImageId, setSelectedImageId] = useState<number | null>(null);
   const [comment, setComment] = useState('');
   const { ref: inViewRef, inView } = useInView({ threshold: 0.5 });
@@ -148,7 +153,8 @@ export default function BoardDetailPage({ boardId }: Props) {
 
   const authorName = board.user.name || '사용자';
   const isAuthor = viewerId === board.userId;
-  const commentCount = board.visibleCommentCount ?? board.boardChat.length;
+  const commentCount =
+    board.visibleCommentCount ?? board.boardChat?.length ?? board.commentCount;
   const boardUserTrue = isAuthor || board.user.deletionStatus === 'COMPLETED';
   const replacementHref = isAuthor ? `/board/${board.id}/setting` : undefined;
   return (
@@ -201,12 +207,23 @@ export default function BoardDetailPage({ boardId }: Props) {
             </header>
 
             <article className="mt-[18px] rounded-[18px] border border-slate-200 bg-white px-5 py-7 sm:px-[30px] sm:py-8">
-              <div
-                className="board-content text-sm leading-8 text-slate-600"
-                dangerouslySetInnerHTML={{
-                  __html: sanitizeHtml(board.description)
-                }}
-              />
+              <div className="flex items-start gap-3">
+                <div
+                  className="board-content min-w-0 flex-1 text-sm leading-8 text-slate-600"
+                  dangerouslySetInnerHTML={{
+                    __html: sanitizeHtml(board.description)
+                  }}
+                />
+                {viewerId !== undefined && !boardUserTrue && (
+                  <div className="shrink-0">
+                    <ReportButton
+                      targetType="BOARD"
+                      targetId={board.id}
+                      popover
+                    />
+                  </div>
+                )}
+              </div>
               {images && images.length > 0 && (
                 <section className="mt-7 border-t border-slate-100 pt-6">
                   <div className="no-scrollbar flex gap-2.5 overflow-x-auto px-0.5 pb-1">

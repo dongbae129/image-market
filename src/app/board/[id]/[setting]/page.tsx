@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { getFetch } from '@libs/client/fetcher';
+import { useCurrentUser } from '@libs/client/useCurrentUser';
 import ProductEditor, {
   BoardEditorData
 } from '@app/upload/_component/ProductEditor';
@@ -12,8 +13,6 @@ type BoardResponse = {
   ok: boolean;
   board?: BoardEditorData & { userId: number };
 };
-type UserResponse = { ok: boolean; user?: { id: number } };
-
 export default function BoardSettingPage() {
   const { id: boardId } = useParams<{ id: string }>();
   const router = useRouter();
@@ -23,12 +22,7 @@ export default function BoardSettingPage() {
       queryFn: () => getFetch(`/api/board/${boardId}`),
       enabled: !!boardId
     });
-  const { data: userResponse, isLoading: userLoading } = useQuery<UserResponse>(
-    {
-      queryKey: ['current-user'],
-      queryFn: () => getFetch('/api/user')
-    }
-  );
+  const { data: userResponse, isLoading: userLoading } = useCurrentUser();
 
   const board = boardResponse?.board;
   const isOwner = !!board && userResponse?.user?.id === board.userId;

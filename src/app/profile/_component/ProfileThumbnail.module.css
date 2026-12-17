@@ -1,0 +1,20 @@
+.thumbnail {
+  opacity: 0;
+}
+
+.thumbnail[data-thumbnail-display='immediate'],
+.thumbnail[data-thumbnail-display='fade'] {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .thumbnail[data-thumbnail-display='fade'] {
+    animation: fade-in 300ms ease-out;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}

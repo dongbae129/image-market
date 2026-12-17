@@ -10,8 +10,58 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { Settings } from 'lucide-react';
 import ProductProBadge from '@components/ProductProBadge';
-import { useCurrentUser } from '@libs/client/useCurrentUser';
+import { useProfileUser } from '@app/profile/_lib/useProfileUser';
+import { profileProductsKey } from '@app/profile/_lib/profileQueries';
 import { getUserProducts } from '@app/profile/_lib/getUserProducts';
+import thumbnailStyles from './ProfileThumbnail.module.css';
+
+function prepareThumbnail(image: HTMLImageElement | null) {
+  if (image && !image.dataset.thumbnailDisplay) {
+    image.dataset.thumbnailDisplay =
+      image.complete && image.naturalWidth > 0 ? 'immediate' : 'loading';
+  }
+}
+
+function ProfileThumbnail({
+  src,
+  title,
+  eager
+}: {
+  src: string;
+  title: string;
+  eager: boolean;
+}) {
+  const [failed, setFailed] = useState(false);
+  if (failed) {
+    return (
+      <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-slate-100 p-4 text-center text-sm text-slate-700">
+        <span className="font-semibold">{title}</span>
+        <span className="text-xs">이미지를 불러오지 못했습니다.</span>
+      </div>
+    );
+  }
+
+  return (
+    <Image
+      ref={prepareThumbnail}
+      src={src}
+      alt={title}
+      fill
+      sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 250px"
+      priority={eager}
+      loading={eager ? 'eager' : 'lazy'}
+      data-profile-thumbnail
+      suppressHydrationWarning
+      onLoad={({ currentTarget }) => {
+        if (currentTarget.dataset.thumbnailDisplay === 'loading') {
+          currentTarget.dataset.thumbnailDisplay = 'fade';
+        }
+      }}
+      onError={() => setFailed(true)}
+      className={`object-cover ${thumbnailStyles.thumbnail}`}
+    />
+  );
+}
 
 // type ProductProps = {
 //   ok: boolean;
@@ -61,8 +111,8 @@ export default function UserMasnoryProducts({
     columnWidth: 0,
     columnCount: 0
   });
-  const { data: currentUser } = useCurrentUser();
-  const isOwner = currentUser?.ok && currentUser.user?.id === Number(name);
+  const { data: profile, isPending: profilePending } = useProfileUser(name);
+  const isOwner = Boolean(profile?.ok && profile.user.email !== undefined);
   // --- 1. Window Virtualizer 설정 ---
   // 별도의 element ref 없이 브라우저 window 스크롤을 감지합니다.
   const virtualizer = useWindowVirtualizer({
@@ -73,12 +123,12 @@ export default function UserMasnoryProducts({
 
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage, status } =
     useInfiniteQuery({
-      queryKey: isOwner
-        ? ['userProducts', name, 'owner']
-        : ['userProducts', name],
+      queryKey: profileProductsKey(name, isOwner),
       queryFn: ({ pageParam = 0 }) =>
         getUserProducts(name, pageParam, Boolean(isOwner)),
       initialPageParam: 0,
+      enabled: !profilePending,
+      staleTime: 5_000,
       getNextPageParam: (lastPage) => {
         const { products } = lastPage;
         if (products.length < 6) return undefined;
@@ -271,7 +321,7 @@ export default function UserMasnoryProducts({
                       top: 0,
                       left: 0
                     }),
-                backgroundColor: item.dominantColor || '#e0e0e0'
+                backgroundColor: item.dominantColor || '#f1f5f9'
               }}
             >
               {item.status === 'FAILED' ? (
@@ -283,29 +333,13 @@ export default function UserMasnoryProducts({
               ) : (
                 <a
                   href={`/product/${item.id}`}
-                  className="w-full h-full block relative" // Image fill을 위해 relative
-                  // imageSrc={`${process.env.NEXT_PUBLIC_R2_DEV_PUBLIC_URL}/${item.image}`}
+                  className="relative block h-full w-full"
                 >
-                  {/* --- 4. next/image 최적화 적용 --- */}
-                  {/* <img
-                  src={`https://d18ktmttqdka9f.cloudfront.net/${item.image}`}
-                  alt="modal-img"
-                /> */}
-
-                  <Image
+                  <ProfileThumbnail
+                    key={convertedUrl}
                     src={`474x/${convertedUrl}`}
-                    // src={'/localimages/emptyuser.png'}
-                    // src={`${process.env.NEXT_PUBLIC_R2_DEV_PUBLIC_URL}/${item.image}`}
-                    alt={item.title}
-                    fill
-                    sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 250px"
-                    className="object-cover"
-                    // 초기 아이템만 우선 로딩
-                    priority={index < 6}
-                    loading={index < 6 ? 'eager' : 'lazy'}
-                    // 블러 처리 (필요시 base64 추가)
-                    // placeholder="blur"
-                    // blurDataURL="data:..."
+                    title={item.title}
+                    eager={index < 6}
                   />
                   {item.auth && <ProductProBadge />}
                 </a>

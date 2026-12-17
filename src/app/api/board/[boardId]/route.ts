@@ -11,6 +11,7 @@ import {
   dispatchStorageCleanupJob
 } from '@libs/server/storageCleanup';
 import { dispatchBoardDeletion } from '@libs/server/boardDeletion';
+import { visibleComment } from '@libs/server/commentVisibility';
 
 export interface PostBoardInfo {
   title: string;
@@ -76,16 +77,9 @@ export const GET = async (req: NextRequest, { params }: Props) => {
               status: true
             }
           },
-          boardChat: {
-            where: { moderationHiddenAt: null, authorDeletedAt: null },
-            include: {
-              user: {
-                select: {
-                  name: true,
-                  image: true,
-                  deletionStatus: true
-                }
-              }
+          _count: {
+            select: {
+              boardChat: { where: visibleComment }
             }
           },
           boardTag: {
@@ -109,22 +103,9 @@ export const GET = async (req: NextRequest, { params }: Props) => {
       board.user.name = '[deleted] 사용자';
       board.user.image = null;
     }
-    const boardChat = board.boardChat.map((comment) =>
-      comment.user.deletionStatus === 'COMPLETED' ||
-      comment.user.deletionStatus === 'FINALIZING'
-        ? {
-            ...comment,
-            userId: null,
-            user: {
-              name: '[deleted] 사용자',
-              image: null,
-              deletionStatus: comment.user.deletionStatus
-            }
-          }
-        : comment
-    );
+    const { _count, ...detail } = board;
     return NextResponse.json({
-      board: { ...board, boardChat }
+      board: { ...detail, visibleCommentCount: _count.boardChat }
     });
   } catch (error) {
     console.error(error, 'getBoardDetail Error');

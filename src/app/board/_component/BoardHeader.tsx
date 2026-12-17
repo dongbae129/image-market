@@ -1,25 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname, useSelectedLayoutSegments } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { Gem, Upload, Bell } from 'lucide-react';
 import SearchBox from '@components/SearchInput';
 import ThemeToggle from '@components/themeToggle';
 import { useCurrentUser } from '@libs/client/useCurrentUser';
 import { profileAvatarSrc } from '@libs/profileAvatar';
 import { Suspense } from 'react';
-
-export function LayoutHeader() {
-  const [section, profileId, child] = useSelectedLayoutSegments();
-  const userId = Number(profileId);
-  const isProfilePage =
-    section === 'profile' &&
-    !child &&
-    /^\d+$/.test(profileId ?? '') &&
-    userId > 0 &&
-    userId <= 2_147_483_647;
-  return !section || isProfilePage ? null : <Header />;
-}
 
 type HeaderUser = { id: number; image: string | null };
 
@@ -29,7 +17,7 @@ export default function Header({
   initialUser?: HeaderUser | null;
 }) {
   const pathname = usePathname();
-  const { data, isPending, isError } = useCurrentUser();
+  const { data, isError } = useCurrentUser(initialUser === undefined);
   const clientUser = data?.ok ? (data.user ?? null) : null;
   const user = data === undefined ? initialUser : clientUser;
   const avatarClass =
@@ -140,14 +128,12 @@ export default function Header({
                 <Bell className="h-5 w-5" />
               </Link>
             )}
-            {user === undefined && (isPending || isError) ? (
+            {user === undefined ? (
               <span
                 className={avatarClass}
                 role="status"
                 aria-label={isError ? '계정 확인 실패' : '계정 확인 중'}
-              >
-                {avatar}
-              </span>
+              />
             ) : (
               <Link
                 href={user ? `/profile/${user.id}` : '/signin'}

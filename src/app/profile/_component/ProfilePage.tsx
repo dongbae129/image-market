@@ -32,19 +32,17 @@ type ProfileProps = {
   ssrItemCount: number;
   name: string;
   boardPage?: number;
-  ownerEmail?: string;
 };
 export default function ProfilePage({
   ssrItemCount,
   name,
-  boardPage,
-  ownerEmail
+  boardPage
 }: ProfileProps) {
   const boardTab = boardPage !== undefined;
 
   return (
     <main className="min-h-screen text-slate-800 px-4 md:px-8 lg:px-12 py-10">
-      <UserInfo name={name} ownerEmail={ownerEmail} />
+      <UserInfo name={name} />
       <section className="mt-8">
         <nav
           aria-label="프로필 콘텐츠"

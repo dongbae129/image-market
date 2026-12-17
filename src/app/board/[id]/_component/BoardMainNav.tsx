@@ -1,8 +1,6 @@
 import { Heart, MoreHorizontal, Share2 } from 'lucide-react';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useCurrentUser } from '@libs/client/useCurrentUser';
-import ReportButton from '@components/ReportButton';
 
 export default function BoardMainNav({
   likeCount,
@@ -15,7 +13,6 @@ export default function BoardMainNav({
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const router = useRouter();
-  const { data: currentUser } = useCurrentUser();
 
   return (
     <div className="relative mt-5">
@@ -44,13 +41,6 @@ export default function BoardMainNav({
           >
             <MoreHorizontal size={16} />
           </button>
-        )}
-        {currentUser?.ok && currentUser.user && isOwner === false && (
-          <ReportButton
-            targetType="BOARD"
-            targetId={boardId}
-            label="게시글 신고"
-          />
         )}
       </div>
       {isOwner && (

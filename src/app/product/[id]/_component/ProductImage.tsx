@@ -1,15 +1,14 @@
 import { Product } from '@prisma/client';
 import Image, { type ImageLoaderProps } from 'next/image';
-import { RefObject, useState } from 'react';
+import { useState } from 'react';
 import { UserHashtagHit } from '../page';
 import ProductProBadge from '@components/ProductProBadge';
 import loadProductImage from '../_lib/llTest';
 
 type ProductImageProps = {
   product: (Product & UserHashtagHit) | undefined;
-  artworkRef?: RefObject<HTMLElement>;
 };
-function ProductImage({ product, artworkRef }: ProductImageProps) {
+function ProductImage({ product }: ProductImageProps) {
   const [loadFailed, setLoadFailed] = useState(false);
   const [retry, setRetry] = useState(0);
 
@@ -26,7 +25,7 @@ function ProductImage({ product, artworkRef }: ProductImageProps) {
     `${loadProductImage({ src, width, quality })}&retry=${retry}`;
 
   return (
-    <article className="product-panel product-visual" ref={artworkRef}>
+    <article className="product-panel product-visual">
       <div className="product-art">
         {loadFailed ? (
           <div className="product-image-recovery product-art-recovery">

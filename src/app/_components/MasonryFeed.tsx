@@ -110,7 +110,7 @@ export default function MasonryGrid({
     ...(initialSearchPage && {
       initialData: { pages: [initialSearchPage], pageParams: [0] }
     }),
-    ...(search && { staleTime: 30_000 }),
+    staleTime: search ? 30_000 : 5_000,
     getNextPageParam: (lastPage) => {
       if (search) return lastPage.nextCursor ?? undefined;
       return lastPage.products.length >= 6

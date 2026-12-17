@@ -11,10 +11,17 @@ const useLogout = () => {
     try {
       const { data } = await axios.post('/api/auth/logout?type=local');
       if (data.success) {
-        // queryClient.removeQueries({
-        //   predicate: (query) => query.queryKey[0] !== 'getProducts' // 상품 피드만 살리고 다 삭제
-        // });
+        await queryClient.cancelQueries({
+          queryKey: ['userInfo'],
+          exact: true
+        });
         queryClient.setQueryData(['userInfo'], null);
+        queryClient.removeQueries({
+          predicate: ({ queryKey: [scope, id, visibility] }) =>
+            (scope === 'userInfo' && typeof id === 'string') ||
+            (scope === 'userProducts' && visibility === 'owner') ||
+            scope === 'product-purchases'
+        });
         router.refresh();
       }
     } catch (e) {

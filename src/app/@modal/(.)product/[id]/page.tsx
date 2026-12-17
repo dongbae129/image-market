@@ -101,7 +101,7 @@ export default function IntercetProductPage() {
             <div className="relative flex-1 flex flex-col overflow-hidden bg-white">
               <div className="flex-1 flex flex-col p-4 pb-0 overflow-hidden">
                 {/* 상단: 유저 정보 */}
-                <div className="shrink-0 pb-2">
+                <div className="shrink-0 pb-2 pr-10">
                   <UserInfo productId={productId} />
                 </div>
 

@@ -47,7 +47,7 @@ function renderBoard(
       commentCount: 1,
       userId: 20,
       user: { id: 20, name: '작성자', image: null, deletionStatus: 'ACTIVE' },
-      boardChat: [{ id: 1 }],
+      visibleCommentCount: 1,
       boardHit: null,
       boardTag: null,
       images: imageStatuses.map((status, index) => ({

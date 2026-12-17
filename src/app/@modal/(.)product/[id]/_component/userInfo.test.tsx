@@ -34,6 +34,11 @@ test.each([17, 21])(
       data: { ok: true, user: { id: viewerId, email } }
     } as ReturnType<typeof useCurrentUser>);
     render(<UserInfo productId="42" />);
+    expect(screen.getByRole('link', { name: '상세 보기' })).toHaveAttribute(
+      'href',
+      '/product/42'
+    );
+    expect(screen.queryByRole('button', { name: /신고/ })).not.toBeInTheDocument();
     if (viewerId === 17) {
       const name = screen.getByText('작품 작성자');
       expect(name.nextElementSibling).toBe(screen.getByText(email));

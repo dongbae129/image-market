@@ -1,4 +1,4 @@
-import { User } from '@prisma/client';
+import type { User } from '@prisma/client';
 import { cookies } from 'next/headers';
 
 interface UserResponse {
@@ -18,7 +18,13 @@ export interface RestoreResponse {
     checkError: boolean;
   };
 }
-export const getUserServer = async (): Promise<UserResponse | null> => {
+type HeaderUserResponse =
+  | { ok: true; user: Pick<User, 'id' | 'image'> }
+  | { ok: false };
+
+async function fetchSessionUser<UserData>(
+  path: string
+): Promise<UserData | null> {
   const token = await cookies();
   const accessToken = token.get('accessToken')?.value;
   const refreshToken = token.get('refreshToken')?.value;
@@ -27,7 +33,7 @@ export const getUserServer = async (): Promise<UserResponse | null> => {
     return null;
   }
 
-  const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/user`, {
+  const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}${path}`, {
     cache: 'no-store',
     headers: { Authorization: `Bearer ${accessToken}` }
   });
@@ -36,4 +42,9 @@ export const getUserServer = async (): Promise<UserResponse | null> => {
   if ([403, 404, 423].includes(res.status)) return null;
   if (res.status === 401 && !refreshToken) return null;
   throw new Error(`Unable to resolve the session (${res.status})`);
-};
+}
+
+export const getUserServer = () => fetchSessionUser<UserResponse>('/api/user');
+
+export const getHeaderUserServer = () =>
+  fetchSessionUser<HeaderUserResponse>('/api/user/header');

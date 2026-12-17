@@ -9,6 +9,7 @@ type Props = {
 export default async function HeaderSlot({ params }: Props) {
   const { segments } = await params;
   const [section, profileId] = segments;
+  if (section === 'admin') return null;
   const numericProfileId = Number(profileId);
   if (
     section === 'profile' &&

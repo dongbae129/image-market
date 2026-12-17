@@ -1,66 +1,57 @@
 import UserCard from '@app/_components/userCard';
 import { render, screen } from '@testing-library/react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { useSelector } from 'react-redux';
 import ResponsiveProducts from '@app/_components/ResponsiveProducts';
 import { useInView } from 'react-intersection-observer';
 
-jest.mock('react-query', () => ({
+jest.mock('@libs/client/logout', () => () => jest.fn());
+jest.mock('react-responsive-masonry', () => ({
+  __esModule: true,
+  default: 'div',
+  ResponsiveMasonry: 'div'
+}));
+jest.mock('@tanstack/react-query', () => ({
   useQuery: jest.fn(),
   useQueryClient: jest.fn(),
   useInfiniteQuery: jest.fn()
 }));
-jest.mock('react-redux', () => ({
-  useDispatch: jest.fn(),
-  useSelector: jest.fn()
-}));
+
 jest.mock('react-intersection-observer', () => ({
   useInView: jest.fn()
 }));
 describe('Main Page Test', () => {
   describe('UserCard Test', () => {
-    it('when logged in', async () => {
-      //   const queryClient = new QueryClient();
-
-      //   const Wrapper: React.FC<{ children: ReactNode }> = ({ children }) => (
-      //     <Provider store={store}>
-      //       <QueryClientProvider client={queryClient}>
-      //         {children}
-      //       </QueryClientProvider>
-      //     </Provider>
-      //   );
-      (useQuery as jest.Mock).mockImplementation(() => ({
-        data: {
-          ok: true,
-          user: {
-            id: 1,
-            name: 'usercard name test',
-            email: 'usercard email test',
-            coin: 10000,
-            bonusCoupon: 3
+    it.each([true, false])(
+      'only links to the dashboard for moderators (canModerate=%s)',
+      (canModerate) => {
+        (useQuery as jest.Mock).mockImplementation(() => ({
+          data: {
+            ok: true,
+            canModerate,
+            user: {
+              id: 1,
+              name: 'usercard name test',
+              email: 'usercard email test',
+              coin: 10000,
+              bonusCoupon: 3
+            }
           }
-        }
-      }));
-      (useSelector as jest.Mock).mockImplementation((selector) =>
-        selector({
-          user: {
-            accessToken: 'usercard mock access token'
-          }
-        })
-      );
-      render(<UserCard />);
-
-      expect(screen.getByText('usercard name test님')).toBeInTheDocument();
-      expect(screen.getByText('usercard email test')).toBeInTheDocument();
-      const myLink = screen.getByRole('link', { name: '내정보' });
-      const myProduct = screen.getByRole('link', { name: '게시물' });
-      expect(myLink).toBeInTheDocument();
-      expect(myLink).toHaveAttribute('href', '/profile/1');
-      expect(myProduct).toBeInTheDocument();
-      expect(myProduct).toHaveAttribute('href', '/profile/1/myproducts');
-      expect(screen.getByText('코인: 10000')).toBeInTheDocument();
-      expect(screen.getByText('쿠폰: 3')).toBeInTheDocument();
-    });
+        }));
+        render(<UserCard />);
+        expect(screen.getByText('usercard name test')).toBeInTheDocument();
+        expect(screen.getByText('usercard email test')).toBeInTheDocument();
+        expect(
+          screen.getByRole('link', { name: /usercard name test/ })
+        ).toHaveAttribute('href', '/profile/1');
+        expect(screen.getByText('10,000')).toBeInTheDocument();
+        expect(screen.getByText('3')).toBeInTheDocument();
+        const dashboard = screen.queryByRole('link', {
+          name: /관리자 대시보드/
+        });
+        if (canModerate) expect(dashboard).toHaveAttribute('href', '/admin');
+        else expect(dashboard).toBeNull();
+      }
+    );
     it('when logged out', () => {
       (useQuery as jest.Mock).mockImplementation(() => ({
         data: {

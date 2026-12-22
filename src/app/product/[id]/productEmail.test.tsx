@@ -41,6 +41,9 @@ test.each(['owner', 'visitor', 'expired', null])(
       .mockImplementation(async (input, init) => {
         const url = new URL(String(input));
         if (url.pathname === '/api/product/5') {
+          expect(new Headers(init?.headers).get('Authorization')).toBe(
+            viewer ? `Bearer ${viewer}` : null
+          );
           return Response.json({ ok: true, product });
         }
         if (url.pathname === '/api/chat/product/5') {

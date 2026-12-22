@@ -3,17 +3,19 @@ import { checkActiveSession } from '@libs/server/userAccount';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { dbNow } from '@libs/server/utils';
-import { SQSClient, SendMessageCommand } from '@aws-sdk/client-sqs';
+import {
+  claimImages,
+  dispatchImages,
+  imageMessage,
+  UploadConflict
+} from '@libs/server/imageUploads';
 import { getPostsQuerySchema } from '@app/board/types/board';
 import {
   boardCategories,
   parseBoardCategory,
   parseBoardPage
 } from '@libs/search';
-import {
-  createStorageCleanupJob,
-  dispatchStorageCleanupJob
-} from '@libs/server/storageCleanup';
+import { z } from 'zod';
 
 export async function GET(request: NextRequest) {
   const pageLlimit = 7;
@@ -116,177 +118,87 @@ export async function GET(request: NextRequest) {
 }
 
 export const POST = async (req: NextRequest) => {
-  let createdBoardId: number | undefined;
-  let createdBoardImageIds: number[] = [];
-  let uploadedTempKeys: string[] = [];
-  try {
-    const body = await req.json();
-
-    const auth = await checkActiveSession();
-
-    if (auth?.checkError) {
-      return NextResponse.json(
-        {
-          ok: false,
-          auth
-        },
-        {
-          status: 401
-        }
-      );
-    }
-    if (auth.userId) {
-      const userId = Number(auth.userId);
-
-      const { title, description, hashtags: boardtag, category } = body;
-      if (title === '' || description === '')
-        return NextResponse.json(
-          {
-            ok: false,
-            error: 'input board informations'
-          },
-          {
-            status: 401
-          }
-        );
-      const now = dbNow();
-      const result = await client.$transaction(async (tx) => {
-        const board = await tx.board
-          .create({
-            data: {
-              title,
-              description,
-              userId,
-              category,
-              createdAt: now,
-              updatedAt: now
-            }
-          })
-          .catch((error) => {
-            throw new Error(`BOARD CREATE FAIL | ${error.message}`, {
-              cause: error
-            });
-          });
-        await Promise.all([
-          tx.boardHit
-            .create({
-              data: {
-                hit: 0,
-                boardId: board.id
-              }
-            })
-            .catch((error) => {
-              throw new Error(`BOARDHIT FAIL | ${error.message}`, {
-                cause: error
-              });
-            }),
-          tx.boardTag
-            .create({
-              data: {
-                boardId: board.id,
-                hashtag: boardtag
-              }
-            })
-            .catch((error) => {
-              throw new Error(`BOARDTAG FAIL | ${error.message}`, {
-                cause: error
-              });
-            })
-        ]);
-
-        const boardImageIds = await Promise.all(
-          body.urls.map(async (v: { url: string }) => {
-            const boardImageId = await tx.boardImage
-              .create({
-                data: {
-                  boardId: board.id,
-                  image: v.url,
-                  status: 'PROCESSING'
-                },
-                select: {
-                  id: true
-                }
-              })
-              .catch((error) => {
-                throw new Error(`BOARDIMAGE FAIL | ${error.message}`, {
-                  cause: error
-                });
-              });
-            return {
-              boardImageId,
-              tempUrl: `temp/${v.url}`
-            };
-          })
-        );
-        return { board, boardImageIds };
-      });
-      const { board, boardImageIds } = result;
-      if (boardImageIds.length) {
-        createdBoardId = board.id;
-        createdBoardImageIds = boardImageIds.map(
-          (item) => item.boardImageId.id
-        );
-        uploadedTempKeys = boardImageIds.map((item) => item.tempUrl);
-        const sqs = new SQSClient({ region: process.env.AWS_REGION });
-        const s3Payloads = {
-          feenId: board.id,
-          tempKeys: boardImageIds,
-          tableType: 'BOARD'
-        };
-        await sqs.send(
-          new SendMessageCommand({
-            QueueUrl: process.env.AWS_SQS_QUEUE_URL!,
-            MessageBody: JSON.stringify(s3Payloads)
-          })
-        );
-      }
-      return NextResponse.json({
-        ok: true,
-        message: 'create the board',
-        type: 'board',
-        id: board.id
-      });
-    }
-  } catch (error) {
-    if (error instanceof Error) {
-      console.error(error);
-    }
-    if (createdBoardId && createdBoardImageIds.length) {
-      await client.boardImage
-        .updateMany({
-          where: {
-            boardId: createdBoardId,
-            id: { in: createdBoardImageIds },
-            status: 'PROCESSING'
-          },
-          data: { status: 'FAILED' }
-        })
-        .catch((statusError) => {
-          console.error('Board image status update failed:', statusError);
-        });
-    }
-    if (uploadedTempKeys.length) {
-      try {
-        const cleanupJob = await client.$transaction((tx) =>
-          createStorageCleanupJob(tx, {
-            baseKeys: [],
-            temporaryKeys: uploadedTempKeys
-          })
-        );
-        if (cleanupJob) await dispatchStorageCleanupJob(cleanupJob.id);
-      } catch (cleanupError) {
-        console.error('Could not record Board upload cleanup:', cleanupError);
-      }
-    }
-
+  const auth = await checkActiveSession();
+  if (auth.checkError || !auth.userId)
+    return NextResponse.json({ ok: false, auth }, { status: 401 });
+  const parsed = z
+    .object({
+      title: z.string().trim().min(1),
+      description: z.string().trim().min(1),
+      hashtags: z.string(),
+      category: z.string().optional(),
+      urls: z
+        .array(z.object({ url: z.string().min(1) }))
+        .max(3)
+        .refine(
+          (items) =>
+            new Set(items.map((item) => item.url)).size === items.length
+        )
+    })
+    .safeParse(await req.json().catch(() => null));
+  if (!parsed.success)
     return NextResponse.json(
       {
         ok: false,
-        message: (error as Error).message
+        message: '게시글 정보와 첨부 이미지(최대 3장)를 확인해주세요.'
       },
-      {
-        status: 500
-      }
+      { status: 400 }
+    );
+  const { title, description, hashtags, category, urls } = parsed.data;
+  const userId = Number(auth.userId);
+  const now = dbNow();
+  try {
+    const message = await client.$transaction(async (tx) => {
+      const board = await tx.board.create({
+        data: {
+          title,
+          description,
+          userId,
+          category,
+          createdAt: now,
+          updatedAt: now
+        }
+      });
+      const boardId = board.id;
+      await tx.boardHit.create({ data: { hit: 0, boardId } });
+      await tx.boardTag.create({ data: { boardId, hashtag: hashtags } });
+      const images = await Promise.all(
+        urls.map(({ url }) =>
+          tx.boardImage.create({
+            data: { boardId, image: url, status: 'PROCESSING' },
+            select: { id: true }
+          })
+        )
+      );
+      return claimImages(
+        tx,
+        userId,
+        imageMessage(
+          'BOARD',
+          boardId,
+          urls.map(({ url }) => 'temp/' + url),
+          images
+        )
+      );
+    });
+    const sent = await dispatchImages(message);
+    return NextResponse.json({
+      ok: true,
+      message: 'create the board',
+      type: 'board',
+      id: message.feenId,
+      imageFailed: !sent
+    });
+  } catch (error) {
+    if (error instanceof UploadConflict)
+      return NextResponse.json(
+        { ok: false, message: error.message },
+        { status: 409 }
+      );
+    console.error('Board create failed', error);
+    return NextResponse.json(
+      { ok: false, message: '게시글 등록에 실패했습니다.' },
+      { status: 500 }
     );
   }
 };

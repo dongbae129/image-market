@@ -1,9 +1,6 @@
 import { Product } from '@prisma/client';
-import {
-  dehydrate,
-  HydrationBoundary,
-  QueryClient
-} from '@tanstack/react-query';
+import { dehydrate, QueryClient } from '@tanstack/react-query';
+import QueryBoundary from '@app/_utils/QueryBoundary';
 import { notFound } from 'next/navigation';
 import { cookies } from 'next/headers';
 import {
@@ -31,32 +28,6 @@ export interface GetProductsResponse {
   // ok: boolean;
   products: Product[];
 }
-
-// Check the SSR thumbnails when the initial masonry layout becomes visible.
-const prepareThumbnails = `(() => {
-  function prepare() {
-    for (const image of document.querySelectorAll('img[data-profile-thumbnail]')) {
-      if (image.dataset.thumbnailDisplay === 'fade') continue;
-
-      if (image.complete && image.naturalWidth > 0) {
-        image.dataset.thumbnailDisplay = 'immediate';
-      } else {
-        image.dataset.thumbnailDisplay = 'loading';
-        image.addEventListener('load', () => {
-          if (image.dataset.thumbnailDisplay === 'loading') {
-            image.dataset.thumbnailDisplay = 'fade';
-          }
-        }, { once: true });
-      }
-    }
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', prepare, { once: true });
-  } else {
-    prepare();
-  }
-})();`;
 
 export default async function MyProducts({ params, searchParams }: Props) {
   const { name } = await params;
@@ -90,7 +61,8 @@ export default async function MyProducts({ params, searchParams }: Props) {
   );
   const isOwner = Boolean(profile?.ok && profile.user.email !== undefined);
   const productsKey = profileProductsKey(name, isOwner);
-  if (boardPage === undefined) {
+  const uploadsTab = isOwner && activeTab === 'uploads';
+  if (boardPage === undefined && !uploadsTab) {
     const accessToken = isOwner
       ? (await cookies()).get('accessToken')?.value
       : undefined;
@@ -116,16 +88,14 @@ export default async function MyProducts({ params, searchParams }: Props) {
   const dehydratedState = dehydrate(queryClient);
   return (
     <div>
-      <HydrationBoundary state={dehydratedState}>
+      <QueryBoundary state={dehydratedState}>
         <ProfilePage
           ssrItemCount={ssrItemCount}
           name={name}
           boardPage={boardPage}
+          uploadsTab={uploadsTab}
         />
-      </HydrationBoundary>
-      {ssrItemCount > 0 && (
-        <script dangerouslySetInnerHTML={{ __html: prepareThumbnails }} />
-      )}
+      </QueryBoundary>
     </div>
   );
   // const countRef = useRef<HTMLDivElement>(null);

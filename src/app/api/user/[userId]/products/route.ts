@@ -32,7 +32,9 @@ export const GET = async (req: NextRequest, { params }: Props) => {
         userId: +userId,
         saleStatus: 'ACTIVE',
         moderationHiddenAt: null,
-        status: canReadFailed ? { in: ['READY', 'FAILED'] } : 'READY'
+        status: canReadFailed
+          ? { in: ['READY', 'FAILED', 'PROCESSING'] }
+          : 'READY'
       },
       orderBy: { id: 'asc' },
       take: 6,

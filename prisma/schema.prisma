@@ -266,6 +266,14 @@ model BoardImage {
   board         Board?  @relation(fields: [boardId], references: [id], onDelete: Cascade)
 }
 
+model ImageUploadTicket {
+  tempKey   String   @id
+  userId    Int
+  expiresAt DateTime
+
+  @@index([userId, expiresAt])
+}
+
 model StorageCleanupJob {
   id        String   @id @default(cuid())
   payload   Json

@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { privateApi } from '@libs/client/axiosIntercepotr';
 import {
   getBoardsServer,
   profileBoardsKey
@@ -8,6 +9,9 @@ import { useProfileUser } from '@app/profile/_lib/useProfileUser';
 import ProfilePage from './ProfilePage';
 
 jest.mock('./UserInfo', () => () => null);
+jest.mock('@libs/client/axiosIntercepotr', () => ({
+  privateApi: { get: jest.fn(async () => ({ data: [] })), delete: jest.fn() }
+}));
 jest.mock(
   './UserMasnoryProducts',
   () =>
@@ -48,6 +52,7 @@ const boardMeta = (page: number, totalPages: number) => ({
 
 test('shows the existing product feed by default and links to the board tab', () => {
   renderProfile();
+  expect(screen.queryByText('업로드 관리')).not.toBeInTheDocument();
   expect(screen.getByText('상품 목록')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: '상품' })).toHaveAttribute(
     'aria-current',
@@ -164,3 +169,69 @@ test.each([17, 18, null])(
     }
   }
 );
+test('owner filters failed and processing uploads and can replace the right attachments', async () => {
+  jest.mocked(useProfileUser).mockReturnValue({
+    data: { ok: true, user: { id: 17, email: 'owner@example.test' } }
+  } as ReturnType<typeof useProfileUser>);
+  const client = new QueryClient();
+  client.setQueryData(
+    ['profileUploads', '17'],
+    [
+      {
+        type: 'product',
+        id: 4,
+        title: '일몰',
+        failed: 1,
+        processing: 0,
+        total: 1
+      },
+      {
+        type: 'board',
+        id: 8,
+        title: '여행기',
+        failed: 1,
+        processing: 1,
+        total: 3
+      },
+      {
+        type: 'product',
+        id: 9,
+        title: '바다',
+        failed: 0,
+        processing: 1,
+        total: 1
+      }
+    ]
+  );
+  render(
+    <QueryClientProvider client={client}>
+      <ProfilePage name="17" ssrItemCount={0} uploadsTab />
+    </QueryClientProvider>
+  );
+  expect(screen.getByRole('link', { name: /업로드 관리/ })).toHaveAttribute(
+    'aria-current',
+    'page'
+  );
+  expect(
+    screen.getByRole('link', { name: '일몰 다시 올리기' })
+  ).toHaveAttribute('href', '/product/4/setting');
+  expect(
+    screen.getByRole('link', { name: '여행기 이미지 교체' })
+  ).toHaveAttribute('href', '/board/8/setting');
+  fireEvent.click(screen.getByRole('button', { name: /실패 2/ }));
+  expect(screen.queryByText('바다')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /처리 중 2/ }));
+  expect(screen.queryByText('일몰')).not.toBeInTheDocument();
+  expect(screen.getByText('여행기')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /전체 3/ }));
+  fireEvent.click(screen.getByRole('button', { name: '일몰 삭제' }));
+  expect(privateApi.delete).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '삭제 확인' }));
+  await waitFor(() =>
+    expect(screen.queryByText('일몰')).not.toBeInTheDocument()
+  );
+  expect(privateApi.delete).toHaveBeenCalledWith(
+    '/api/user/17/uploads?productId=4'
+  );
+  expect(screen.getByText('여행기')).toBeInTheDocument();
+});

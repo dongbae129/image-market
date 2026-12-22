@@ -1,6 +1,7 @@
 'use client';
 
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { createQueryClient } from './QueryBoundary';
 import { useState } from 'react';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import { Provider } from 'react-redux';
@@ -10,16 +11,7 @@ type Props = {
 };
 
 function ReactQueryProvider({ children }: Props) {
-  const [client] = useState(
-    new QueryClient({
-      defaultOptions: {
-        queries: {
-          refetchOnWindowFocus: false,
-          retry: false
-        }
-      }
-    })
-  );
+  const [client] = useState(createQueryClient);
   return (
     <Provider store={store}>
       <QueryClientProvider client={client}>

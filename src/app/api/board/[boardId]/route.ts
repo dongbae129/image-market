@@ -5,7 +5,12 @@ import {
   sessionAccountSelect
 } from '@libs/server/userAccount';
 import { NextRequest, NextResponse } from 'next/server';
-import { SendMessageCommand, SQSClient } from '@aws-sdk/client-sqs';
+import {
+  claimImages,
+  dispatchImages,
+  imageMessage,
+  UploadConflict
+} from '@libs/server/imageUploads';
 import {
   createStorageCleanupJob,
   dispatchStorageCleanupJob
@@ -155,6 +160,7 @@ export const PUT = async (req: NextRequest, { params }: Props) => {
     (imageKeys !== undefined &&
       (!Array.isArray(imageKeys) ||
         imageKeys.length > 3 ||
+        new Set(imageKeys).size !== imageKeys.length ||
         imageKeys.some(
           (key: unknown) =>
             typeof key !== 'string' ||
@@ -200,9 +206,7 @@ export const PUT = async (req: NextRequest, { params }: Props) => {
       select: {
         id: true,
         userId: true,
-        title: true,
-        description: true,
-        boardTag: { select: { hashtag: true } },
+        updatedAt: true,
         deletionStatus: true,
         user: { select: sessionAccountSelect },
         images: { select: { id: true, image: true } }
@@ -249,153 +253,81 @@ export const PUT = async (req: NextRequest, { params }: Props) => {
         { status: 400 }
       );
 
-    const newImages = replacementImageKeys?.length
-      ? await client.$transaction(async (tx) => {
-          await tx.board.update({
-            where: { id: board.id },
-            data: { title: title.trim(), description }
-          });
-          await tx.boardTag.upsert({
-            where: { boardId: board.id },
-            create: { boardId: board.id, hashtag: boardtag },
-            update: { hashtag: boardtag }
-          });
-          return Promise.all(
-            replacementImageKeys.map((key) =>
-              tx.boardImage.create({
-                data: {
-                  boardId: board.id,
-                  image: key.slice('temp/'.length),
-                  status: 'PROCESSING'
-                },
-                select: { id: true }
-              })
-            )
-          );
-        })
-      : undefined;
-
-    if (!replacementImageKeys?.length) {
-      const cleanupJob = await client.$transaction(async (tx) => {
-        await tx.board.update({
-          where: { id: board.id },
-          data: { title: title.trim(), description }
-        });
-        await tx.boardTag.upsert({
-          where: { boardId: board.id },
-          create: { boardId: board.id, hashtag: boardtag },
-          update: { hashtag: boardtag }
-        });
-        if (requestedRemovedImageIds?.length) {
-          const removedImages = board.images.filter((image) =>
-            requestedRemovedImageIds.includes(image.id)
-          );
-          await tx.boardImage.deleteMany({
-            where: {
-              boardId: board.id,
-              id: { in: requestedRemovedImageIds }
-            }
-          });
-          return createStorageCleanupJob(tx, {
-            baseKeys: removedImages.map((image) => image.image),
-            temporaryKeys: []
-          });
-        }
-        return null;
+    const keys = replacementImageKeys ?? [];
+    const { message, cleanup } = await client.$transaction(async (tx) => {
+      const updated = await tx.board.updateMany({
+        where: {
+          id: board.id,
+          updatedAt: board.updatedAt,
+          deletionStatus: 'ACTIVE'
+        },
+        data: { title: title.trim(), description }
       });
-      if (cleanupJob)
-        storageCleanupDispatchFailed = !(await dispatchStorageCleanupJob(
-          cleanupJob.id
-        ));
-    }
-
-    if (newImages?.length) {
-      const sqs = new SQSClient({ region: process.env.AWS_REGION });
-      try {
-        await sqs.send(
-          new SendMessageCommand({
-            QueueUrl: process.env.AWS_SQS_QUEUE_URL!,
-            MessageBody: JSON.stringify({
-              feenId: board.id,
-              tempKeys: newImages.map((image, index) => ({
-                boardImageId: { id: image.id },
-                tempUrl: replacementImageKeys![index]
-              })),
-              tableType: 'BOARD'
-            })
-          })
+      if (!updated.count)
+        throw new UploadConflict(
+          '게시글이 변경되었습니다. 새로고침 후 다시 시도해주세요.'
         );
-      } catch (error) {
-        const cleanupJob = await client.$transaction(async (tx) => {
-          await tx.boardImage.deleteMany({
-            where: { id: { in: newImages.map((image) => image.id) } }
-          });
-          await tx.board.update({
-            where: { id: board.id },
+      await tx.boardTag.upsert({
+        where: { boardId: board.id },
+        create: { boardId: board.id, hashtag: boardtag },
+        update: { hashtag: boardtag }
+      });
+      const added = await Promise.all(
+        keys.map((key) =>
+          tx.boardImage.create({
             data: {
-              title: board.title,
-              description: board.description
-            }
-          });
-          if (board.boardTag) {
-            await tx.boardTag.upsert({
-              where: { boardId: board.id },
-              create: {
-                boardId: board.id,
-                hashtag: board.boardTag.hashtag
-              },
-              update: { hashtag: board.boardTag.hashtag }
-            });
-          } else {
-            await tx.boardTag.deleteMany({ where: { boardId: board.id } });
-          }
-          return createStorageCleanupJob(tx, {
-            baseKeys: [],
-            temporaryKeys: replacementImageKeys ?? []
-          });
-        });
-        if (cleanupJob) await dispatchStorageCleanupJob(cleanupJob.id);
-        throw error;
-      }
-      if (requestedRemovedImageIds?.length) {
-        const cleanupJob = await client.$transaction(async (tx) => {
-          const removedImages = board.images.filter((image) =>
-            requestedRemovedImageIds.includes(image.id)
-          );
-          await tx.boardImage.deleteMany({
-            where: {
               boardId: board.id,
-              id: { in: requestedRemovedImageIds }
-            }
-          });
-          return createStorageCleanupJob(tx, {
-            baseKeys: removedImages.map((image) => image.image),
-            temporaryKeys: []
-          });
+              image: key.slice(5),
+              status: 'PROCESSING'
+            },
+            select: { id: true }
+          })
+        )
+      );
+      const message = await claimImages(
+        tx,
+        board.userId,
+        imageMessage('BOARD', board.id, keys, added)
+      );
+      const removed = board.images.filter((image) =>
+        requestedRemovedImageIds?.includes(image.id)
+      );
+      if (removed.length) {
+        await tx.boardImage.deleteMany({
+          where: {
+            boardId: board.id,
+            id: { in: removed.map((image) => image.id) }
+          }
         });
-        if (cleanupJob)
-          storageCleanupDispatchFailed = !(await dispatchStorageCleanupJob(
-            cleanupJob.id
-          ));
       }
-    }
-
+      const cleanup = await createStorageCleanupJob(tx, {
+        baseKeys: removed.map((image) => image.image),
+        temporaryKeys: []
+      });
+      return { message, cleanup };
+    });
+    const sent = await dispatchImages(message);
+    if (cleanup)
+      storageCleanupDispatchFailed = !(await dispatchStorageCleanupJob(
+        cleanup.id
+      ).catch(() => false));
     return NextResponse.json({
       ok: true,
       message: 'updated the board',
       board: { id: board.id },
-      storageCleanupDispatchFailed
+      storageCleanupDispatchFailed,
+      imageFailed: !sent
     });
   } catch (error) {
-    console.error(error, 'the baord error');
+    if (error instanceof UploadConflict)
+      return NextResponse.json(
+        { ok: false, message: error.message },
+        { status: 409 }
+      );
+    console.error('Board update failed', error);
     return NextResponse.json(
-      {
-        ok: false,
-        error
-      },
-      {
-        status: 500
-      }
+      { ok: false, message: '게시글 수정에 실패했습니다.' },
+      { status: 500 }
     );
   }
 };

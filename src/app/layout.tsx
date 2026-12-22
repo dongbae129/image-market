@@ -2,7 +2,6 @@ import type { Metadata } from 'next';
 import ReactQueryProvider from './_utils/ReactQueryProvider';
 import './globals.css';
 // import HeadMenu from '@app/_components/headmenu';
-// import Script from 'next/script';
 // import MswProvider from '@mocks/MswProvider';
 // import { ThemeProvider } from 'next-themes';
 
@@ -20,11 +19,8 @@ export default function RootLayout({ children, header, modal }: Props) {
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
-        {/* <Script src="/early_masonry.js" strategy="beforeInteractive" /> */}
-        {/* eslint-disable-next-line @next/next/no-sync-scripts -- layout sizing runs before the cards paint */}
+        {/* eslint-disable-next-line @next/next/no-sync-scripts -- Register the masonry layout before the initially hidden SSR cards are parsed. */}
         <script src="/early_masonry.js" />
-        {/* <Script src="/pre-hydration.js" strategy="beforeInteractive" /> */}
-        {/* <script dangerouslySetInnerHTML={{ __html: preScript }} /> */}
       </head>
       <body className="h-full bg-slate-100/80" suppressHydrationWarning>
         {/* <ThemeProvider attribute="class" defaultTheme="system" enableSystem> */}

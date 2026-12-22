@@ -2,6 +2,7 @@ import { timeFailed } from '@libs/server/utils';
 import client from '@libs/server/client';
 import { type NextRequest, NextResponse } from 'next/server';
 import { checkActiveSession } from '@libs/server/userAccount';
+import { publicProductParent } from '@libs/server/commentVisibility';
 import {
   ProductManagementError,
   withdrawProduct
@@ -13,22 +14,16 @@ type Props = {
 };
 export const dynamic = 'force-dynamic';
 
-export const GET = async (req: NextRequest, { params }: Props) => {
+export const GET = async (_req: NextRequest, { params }: Props) => {
   const { productId } = await params;
-  if (!productId)
-    return NextResponse.json(
-      {
-        ok: false,
-        message: "dont't have productId"
-      },
-      {
-        status: 401
-      }
-    );
+  const id = Number(productId);
+  if (!Number.isInteger(id) || id < 1 || id > 2147483647)
+    return NextResponse.json({ ok: false }, { status: 400 });
+  const headers = { 'Cache-Control': 'private, no-store' };
   try {
     const product = await client.product.findFirst({
       where: {
-        id: +productId,
+        id,
         saleStatus: 'ACTIVE',
         moderationHiddenAt: null
       },
@@ -59,21 +54,20 @@ export const GET = async (req: NextRequest, { params }: Props) => {
         }
       }
     });
-    if (product) {
-      const timeExpired = timeFailed(product);
-      return NextResponse.json({
-        ok: true,
-        product,
-        timeExpired
-      });
-    } else {
-      return NextResponse.json({
-        ok: false,
-        message: 'fail to find the product'
-      });
+    if (product && product.status !== 'READY') {
+      const auth = await checkActiveSession();
+      if (auth.checkError || Number(auth.userId) !== product.userId)
+        return NextResponse.json({ ok: false }, { status: 404, headers });
     }
+    if (!product)
+      return NextResponse.json({ ok: false }, { status: 404, headers });
+    return NextResponse.json(
+      { ok: true, product, timeExpired: timeFailed(product) },
+      { headers }
+    );
   } catch (error) {
     console.error(error, 'getProductError');
+    return NextResponse.json({ ok: false }, { status: 500, headers });
   }
 };
 export const POST = async (_req: NextRequest, { params }: Props) => {
@@ -89,7 +83,7 @@ export const POST = async (_req: NextRequest, { params }: Props) => {
     const result = await client.productHit.updateMany({
       where: {
         productId: Number(productId),
-        product: { saleStatus: 'ACTIVE', moderationHiddenAt: null }
+        product: publicProductParent
       },
       data: { hit: { increment: 1 } }
     });

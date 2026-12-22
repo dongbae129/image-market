@@ -59,24 +59,13 @@ export async function createStorageCleanupJob(
   return tx.storageCleanupJob.create({ data: { payload: normalizedPayload } });
 }
 
-export async function dispatchStorageCleanupJob(
-  jobId: string,
-  options: { retryQueued?: boolean } = {}
-) {
+export async function dispatchStorageCleanupJob(jobId: string) {
   const job = await client.storageCleanupJob.findUnique({
     where: { id: jobId }
   });
   if (!job) return false;
-  if (
-    job.status === 'COMPLETED' ||
-    (job.status === 'QUEUED' && !options.retryQueued)
-  )
-    return true;
-  if (
-    !['PENDING', 'FAILED'].includes(job.status) &&
-    !(options.retryQueued && job.status === 'QUEUED')
-  )
-    return false;
+  if (job.status === 'COMPLETED' || job.status === 'QUEUED') return true;
+  if (job.status !== 'PENDING') return false;
 
   try {
     if (!process.env.AWS_SQS_QUEUE_URL)
@@ -106,7 +95,8 @@ export async function dispatchStorageCleanupJob(
       await client.storageCleanupJob.updateMany({
         where: { id: job.id, status: job.status },
         data: {
-          status: 'FAILED',
+          // Only the DLQ can declare a terminal cleanup failure.
+          status: 'PENDING',
           attempts: { increment: 1 },
           lastError:
             error instanceof Error

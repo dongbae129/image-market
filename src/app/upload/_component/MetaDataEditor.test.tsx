@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor
+} from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { privateApi } from '@libs/client/axiosIntercepotr';
@@ -7,6 +13,9 @@ import type { ComponentProps } from 'react';
 import { getImageRatio } from '@libs/client/getImageRatio';
 import MetadataEditor from './MetaDataEditor';
 
+jest.mock('@libs/client/useCurrentUser', () => ({
+  useCurrentUser: () => ({ data: { user: { id: 7 } } })
+}));
 jest.mock('next/navigation', () => ({
   useRouter: jest.fn(),
   usePathname: () => '/product/42/setting'
@@ -27,7 +36,8 @@ beforeEach(() => {
     forward: jest.fn(),
     refresh: jest.fn(),
     push: jest.fn(),
-    prefetch: jest.fn()
+    prefetch: jest.fn(),
+    bfcacheId: 'test'
   });
 });
 
@@ -139,4 +149,30 @@ test('keeps the draft button in the create editor', () => {
   expect(
     screen.queryByRole('button', { name: '삭제' })
   ).not.toBeInTheDocument();
+});
+test('after a failed upload the current user can restore the text without the file', async () => {
+  jest.spyOn(window, 'alert').mockImplementation(() => {});
+  jest.mocked(getImageRatio).mockResolvedValue('1');
+  jest.mocked(privateApi.post).mockRejectedValueOnce(new Error('offline'));
+  renderEditor('create', [
+    { file: new File(['a'], 'image.jpg'), preview: 'blob:file' }
+  ]);
+  fireEvent.change(
+    screen.getByPlaceholderText('멋진 작품의 제목을 지어주세요'),
+    { target: { value: '보존할 제목' } }
+  );
+  fireEvent.click(screen.getByRole('button', { name: '작성하기' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    '업로드를 완료하지 못했습니다.'
+  );
+  expect(screen.getByRole('button', { name: '다시 시도' })).toBeInTheDocument();
+  expect(screen.getByDisplayValue('보존할 제목')).toBeInTheDocument();
+  cleanup();
+  renderEditor('create');
+  fireEvent.click(
+    await screen.findByRole('button', { name: '작성 내용 복원' })
+  );
+  expect(screen.getByDisplayValue('보존할 제목')).toBeInTheDocument();
+  expect(privateApi.post).toHaveBeenCalledTimes(1);
+  sessionStorage.clear();
 });

@@ -92,7 +92,7 @@ test.each([
           expect(new Headers(init?.headers).get('Authorization')).toBe(
             session === 'owner' ? `Bearer ${accessToken}` : null
           );
-          return Response.json({ products: [] });
+          return Response.json({ products: [{ id: 42 }] });
         }
         const auth = new Headers(init?.headers).get('Authorization');
         expect(auth).toBe(accessToken ? `Bearer ${accessToken}` : null);
@@ -139,6 +139,12 @@ test.each([
     );
 
     expect(html).toContain(profile.name);
+    expect(html).not.toContain('<script');
+    // A separately rendered server segment must not depend on a parent cache
+    // from another render, or expose another visitor's hydrated profile.
+    const standalone = renderToStaticMarkup(<>{header}{page}</>);
+    expect(standalone).toContain(profile.name);
+    expect(standalone.includes(ownerEmail)).toBe(email === ownerEmail);
     expect(html.includes(ownerEmail)).toBe(email === ownerEmail);
     expect(html).not.toContain(visitorEmail);
     expect(html.match(/<header\b/g)).toHaveLength(1);

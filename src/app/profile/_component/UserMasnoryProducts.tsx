@@ -324,10 +324,22 @@ export default function UserMasnoryProducts({
                 backgroundColor: item.dominantColor || '#f1f5f9'
               }}
             >
-              {item.status === 'FAILED' ? (
+              {item.status === 'FAILED' || item.status === 'PROCESSING' ? (
                 <div className="flex h-full flex-col items-center justify-center gap-1 bg-slate-100 p-4 text-center text-slate-700">
                   <span className="text-sm font-semibold">{item.title}</span>
-                  <span className="text-xs">이미지 처리 실패</span>
+                  <span className="text-xs">
+                    {item.status === 'FAILED'
+                      ? '이미지 처리 실패'
+                      : '이미지 처리 중'}
+                  </span>
+                  {isOwner && (
+                    <Link
+                      href={`/product/${item.id}/setting`}
+                      className="text-xs font-semibold text-indigo-700 underline"
+                    >
+                      이미지 다시 올리기
+                    </Link>
+                  )}
                   {item.auth && <ProductProBadge />}
                 </div>
               ) : (

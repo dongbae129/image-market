@@ -9,6 +9,7 @@ import { UploadImageItem } from '@/app/upload/page';
 import { privateApi } from '@libs/client/axiosIntercepotr';
 import type { ProductDetailType } from '@app/product/[id]/page';
 import type { BoardEditorData } from '@app/upload/_component/ProductEditor';
+import { useCurrentUser } from '@libs/client/useCurrentUser';
 import { getImageRatio } from '@libs/client/getImageRatio';
 
 const BOARD_CATEGORIES = [
@@ -64,12 +65,82 @@ export default function MetadataEditor({
   );
   const [productAuth, setProductAuth] = useState(initialProduct?.auth ?? false);
   const [tagInput, setTagInput] = useState('');
+  const { data: account } = useCurrentUser();
+  const draftKey = account?.user?.id
+    ? `upload:${account.user.id}:${uploadType}:${productId ?? boardId ?? 'new'}`
+    : null;
+  const [savedKey, setSavedKey] = useState<string | null>(null);
+  React.useEffect(() => {
+    try {
+      setSavedKey(
+        draftKey && sessionStorage.getItem(draftKey) ? draftKey : null
+      );
+    } catch {
+      setSavedKey(null);
+    }
+  }, [draftKey]);
+  const saveDraft = () => {
+    if (!draftKey) return false;
+    try {
+      sessionStorage.setItem(
+        draftKey,
+        JSON.stringify({
+          title,
+          description,
+          tags,
+          tagInput,
+          category,
+          productAuth
+        })
+      );
+      setSavedKey(draftKey);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const clearDraft = () => {
+    if (!draftKey) return;
+    try {
+      sessionStorage.removeItem(draftKey);
+    } catch {
+      /* Storage disabled */
+    }
+    setSavedKey(null);
+  };
+  const restoreDraft = () => {
+    if (!draftKey) return;
+    try {
+      const draft = JSON.parse(sessionStorage.getItem(draftKey) ?? 'null');
+      if (
+        !draft ||
+        typeof draft.title !== 'string' ||
+        typeof draft.description !== 'string' ||
+        !Array.isArray(draft.tags) ||
+        !draft.tags.every((tag: unknown) => typeof tag === 'string') ||
+        typeof draft.tagInput !== 'string' ||
+        typeof draft.category !== 'string' ||
+        typeof draft.productAuth !== 'boolean'
+      )
+        throw new Error();
+      setTitle(draft.title);
+      setDescription(draft.description);
+      setTags(draft.tags);
+      setTagInput(draft.tagInput);
+      setCategory(draft.category);
+      setProductAuth(draft.productAuth);
+      setSavedKey(null);
+    } catch {
+      alert('저장된 내용을 불러올 수 없습니다.');
+    }
+  };
   const [uploadProgress, setUploadProgress] = useState(0);
   const canDeleteProduct =
     mode === 'edit' && uploadType === 'product' && Boolean(productId);
   const deleteProduct = useMutation({
     mutationFn: (id: string) => privateApi.delete(`/api/product/${id}`),
     onSuccess: (_, id) => {
+      clearDraft();
       void queryClient.invalidateQueries({
         predicate: ({ queryKey: [key, productKey] }) =>
           key === 'getProducts' ||
@@ -197,6 +268,9 @@ export default function MetadataEditor({
           description,
           hashtag: tags.join(','),
           productAuth,
+          ...(initialProduct?.status === 'PROCESSING'
+            ? { replacingKey: initialProduct.image }
+            : {}),
           ...(tempKey ? { tempKey, ratio } : {})
         });
       }
@@ -241,14 +315,20 @@ export default function MetadataEditor({
         tempUrl: string;
       };
       const { data }: { data: { ok: boolean; tickets: TicketType[] } } =
-        await privateApi.post(`api/product/init`, { fileInfos });
+        fileInfos.length
+          ? await privateApi.post('/api/product/init', { fileInfos })
+          : { data: { ok: true, tickets: [] } };
 
       const urls = data.tickets.map((v: TicketType) => ({
         url: v.tempUrl
       }));
       const s3UploadPromise = data.tickets.map((v, i) => {
         const s3Form = new FormData();
-        s3Form.append('Content-Type', `image/${fileInfos[i].ext}`);
+        if (!v.fields['Content-Type'])
+          s3Form.append(
+            'Content-Type',
+            uploadImages[i].file.type || `image/${fileInfos[i].ext}`
+          );
         Object.entries(v.fields).forEach(([k, v]) => {
           s3Form.append(k, v);
         });
@@ -277,65 +357,31 @@ export default function MetadataEditor({
           urls
         });
       }
-
-      // Legacy multipart upload experiment was replaced by presigned tickets above.
-      // const uploadS3Promise = data.tickets.map((v, i: number) => {
-      //   const s3UploadData = setFileFormData(s3FormData, i);
-      //   return axios.post(v.url, s3UploadData);
-      // });
-      // await Promise.all(uploadS3Promise);
-      // console.log(images, 'upload data test');
-      // formData.keys().forEach((v) => console.log(formData.get(v)));
-      // axios는 FormData가 들어오면 자동으로 Content-Type을 'multipart/form-data'로 세팅해줍니다.
-      // const response = await axios.post(endpoint, formData, {
-      //   onUploadProgress: (progressEvent) => {
-      //     if (progressEvent.total) {
-      //       const percentCompleted = Math.round(
-      //         (progressEvent.loaded * 100) / progressEvent.total
-      //       );
-      //       setUploadProgress(percentCompleted);
-      //     }
-      //   }
-      // });
-
-      // return response.data;
     },
-    onSuccess: async (res) => {
-      setUploadProgress(100);
-      console.log(res, 'router res');
-      if (mode === 'edit' && uploadType === 'product' && productId) {
-        await queryClient.invalidateQueries({
-          queryKey: ['product', productId]
-        });
-
-        // router.push(`/product/${productId}`);
-      }
-      const resData = res.data;
-      if (mode === 'edit' && uploadType === 'board' && boardId) {
-        window.location.assign(`/board/${boardId}`);
+    retry: false,
+    onSuccess: (res) => {
+      clearDraft();
+      const id = productId ?? boardId ?? res.data.id;
+      if (res.data.imageFailed) {
+        window.location.replace(`/${uploadType}/${id}/setting`);
         return;
       }
-      if (mode === 'edit' && uploadType === 'product' && productId) {
-        window.location.assign(`/product/${productId}`);
-        return;
-      }
-      window.location.assign(
-        `/${resData.type === 'board' ? 'board' : 'product'}/${resData.id}`
-      );
-      // setTimeout(() => {
-      //   alert(`${uploadType === 'product' ? '작품이' : '게시글이'} 성공적으로 게시되었습니다!`);
-      //   router.push(uploadType === 'product' ? '/' : '/board');
-      // }, 300);
+      window.location.assign(`/${uploadType}/${id}`);
     },
-    onError: (error) => {
+    onError: () => {
       setUploadProgress(0);
-      console.error('Upload Error:', error);
-      alert('업로드에 실패했습니다. 다시 시도해주세요.');
+      saveDraft();
     }
   });
 
   const handleSubmit = () => {
-    if (mode === 'create' && uploadType === 'product' && images.length === 0) {
+    if (
+      uploadType === 'product' &&
+      (mode === 'create' ||
+        initialProduct?.status === 'FAILED' ||
+        initialProduct?.status === 'PROCESSING') &&
+      images.length === 0
+    ) {
       alert('최소 1장의 이미지가 필요합니다.');
       return;
     }
@@ -345,7 +391,14 @@ export default function MetadataEditor({
     }
 
     setUploadProgress(0);
-    // FormData 구조체계로 변경되었으므로 인자 없이 mutate() 호출
+    if (
+      initialProduct?.status === 'PROCESSING' &&
+      !window.confirm(
+        '처리 중인 이미지를 새 파일로 교체할까요? 기존 이미지의 처리 결과는 반영되지 않습니다.'
+      )
+    )
+      return;
+    saveDraft();
     uploadMutation.mutate();
   };
 
@@ -395,6 +448,23 @@ export default function MetadataEditor({
       </div>
 
       <div className="flex-1 flex flex-col space-y-4 overflow-y-auto no-scrollbar pb-2">
+        {draftKey && savedKey === draftKey && !uploadMutation.isPending && (
+          <div className="flex flex-wrap gap-2 items-center text-xs text-slate-600">
+            <span>
+              이 탭에 저장된 내용이 있습니다. 이미지는 다시 선택해주세요.
+            </span>
+            <button
+              type="button"
+              className="font-bold text-indigo-700"
+              onClick={restoreDraft}
+            >
+              작성 내용 복원
+            </button>
+            <button type="button" onClick={clearDraft}>
+              기록 삭제
+            </button>
+          </div>
+        )}
         {uploadType === 'board' && mode === 'create' && (
           <div className="space-y-1.5 mb-2">
             <label className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest">
@@ -466,6 +536,23 @@ export default function MetadataEditor({
         </div>
       </div>
 
+      {uploadMutation.isError && (
+        <div
+          role="alert"
+          className="mb-3 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-900"
+        >
+          <p className="font-semibold">업로드를 완료하지 못했습니다.</p>
+          <p className="mt-1 text-xs">
+            {axios.isAxiosError(uploadMutation.error) &&
+            [400, 409, 503].includes(
+              uploadMutation.error.response?.status ?? 0
+            ) &&
+            typeof uploadMutation.error.response?.data?.message === 'string'
+              ? uploadMutation.error.response.data.message
+              : '입력한 내용은 그대로 남아 있습니다. 연결을 확인하고 다시 시도해주세요.'}
+          </p>
+        </div>
+      )}
       {deleteProduct.isError && (
         <p role="alert" className="mb-2 text-xs text-rose-700">
           {deleteError || '상품을 삭제하지 못했습니다. 다시 시도해 주세요.'}
@@ -499,6 +586,7 @@ export default function MetadataEditor({
                   return;
                 try {
                   await privateApi.delete(`/api/board/${boardId}`);
+                  clearDraft();
                   window.location.assign('/board');
                 } catch {
                   alert('게시글을 삭제하지 못했습니다. 다시 시도해 주세요.');
@@ -529,6 +617,13 @@ export default function MetadataEditor({
           ) : (
             <button
               disabled={uploadMutation.isPending}
+              onClick={() =>
+                alert(
+                  saveDraft()
+                    ? '이 탭에 작성 내용을 저장했습니다. 이미지 파일은 제외됩니다.'
+                    : '저장할 수 없습니다. 로그인과 브라우저 저장 설정을 확인해주세요.'
+                )
+              }
               className="px-4 py-2 text-xs font-bold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50 rounded-lg shadow-sm transition-all"
             >
               임시저장
@@ -555,7 +650,11 @@ export default function MetadataEditor({
                 </>
               ) : (
                 <>
-                  {mode === 'edit' ? '변경사항 저장' : '작성하기'}
+                  {uploadMutation.isError
+                    ? '다시 시도'
+                    : mode === 'edit'
+                      ? '변경사항 저장'
+                      : '작성하기'}
                   <Rocket className="w-3.5 h-3.5" />
                 </>
               )}

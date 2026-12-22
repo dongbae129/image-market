@@ -86,12 +86,30 @@
     }
   }
 
-  // 초기 실행
+  // Only the initial document needs pre-hydration thumbnail handling.
+  // ProfileThumbnail handles later client navigations through its ref and onLoad.
+  function prepareInitialLayout() {
+    calculateAndApplyLayout();
+    for (const image of document.querySelectorAll('img[data-profile-thumbnail]')) {
+      if (image.dataset.thumbnailDisplay) continue;
+      if (image.complete && image.naturalWidth > 0) {
+        image.dataset.thumbnailDisplay = 'immediate';
+      } else {
+        image.dataset.thumbnailDisplay = 'loading';
+        image.addEventListener('load', () => {
+          if (image.dataset.thumbnailDisplay === 'loading') {
+            image.dataset.thumbnailDisplay = 'fade';
+          }
+        }, { once: true });
+      }
+    }
+  }
+
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', calculateAndApplyLayout, {
+    document.addEventListener('DOMContentLoaded', prepareInitialLayout, {
       once: true
     });
   } else {
-    calculateAndApplyLayout();
+    prepareInitialLayout();
   }
 })();

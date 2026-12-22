@@ -1,4 +1,5 @@
 import LayoutHeader from '@app/_components/LayoutHeader';
+import QueryBoundary from '@app/_utils/QueryBoundary';
 import Header from '@app/board/_component/BoardHeader';
 import { getUserInfo } from '@app/profile/_lib/getUserInfo';
 
@@ -22,7 +23,11 @@ export default async function HeaderSlot({ params }: Props) {
     // The profile API includes an email only for the authenticated owner.
     if (profile?.ok && profile.user.email !== undefined) {
       const { id, image } = profile.user;
-      return <Header initialUser={{ id, image }} />;
+      return (
+        <QueryBoundary>
+          <Header initialUser={{ id, image }} />
+        </QueryBoundary>
+      );
     }
   }
 

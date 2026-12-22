@@ -20,6 +20,8 @@ const useLogout = () => {
           predicate: ({ queryKey: [scope, id, visibility] }) =>
             (scope === 'userInfo' && typeof id === 'string') ||
             (scope === 'userProducts' && visibility === 'owner') ||
+            scope === 'profileUploads' ||
+            scope === 'product' ||
             scope === 'product-purchases'
         });
         router.refresh();

@@ -8,6 +8,7 @@ import { getProduct } from '@app/product/[id]/_lib/getProduct';
 import { getUserServer } from '@app/_libs/getUserServer';
 import ProductPage from '@app/product/[id]/_component/ProductPage';
 import { notFound } from 'next/navigation';
+import { cookies } from 'next/headers';
 import {
   commentListPath,
   commentQueryKey,
@@ -51,13 +52,15 @@ type Props = {
 };
 export default async function ProductDetail({ params }: Props) {
   const { id } = await params;
+  const accessToken = (await cookies()).get('accessToken')?.value;
   const queryClient = new QueryClient();
   const queryKey = ['product', id];
   const [currentUser] = await Promise.all([
     getUserServer().catch(() => undefined),
     queryClient.prefetchQuery({
       queryKey,
-      queryFn: () => getProduct(id) as unknown as Promise<ProductDetailType>,
+      queryFn: () =>
+        getProduct(id, accessToken) as unknown as Promise<ProductDetailType>,
       staleTime: 5_000
     }),
     queryClient.prefetchInfiniteQuery({

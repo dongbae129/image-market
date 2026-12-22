@@ -1,10 +1,7 @@
 import { Product } from '@prisma/client';
 import Main from '@components/Main';
-import {
-  dehydrate,
-  HydrationBoundary,
-  QueryClient
-} from '@tanstack/react-query';
+import { dehydrate, QueryClient } from '@tanstack/react-query';
+import QueryBoundary from '@app/_utils/QueryBoundary';
 import { getUserServer } from '@app/_libs/getUserServer';
 import { getProducts } from '@app/_libs/getProducts';
 import Header from '@app/board/_component/BoardHeader';
@@ -43,11 +40,11 @@ export default async function Home() {
   const dehydratedState = dehydrate(queryClient);
 
   return (
-    <HydrationBoundary state={dehydratedState}>
+    <QueryBoundary state={dehydratedState}>
       <Header />
       <div>
         <Main ssrItemCount={ssrItemCount} />
       </div>
-    </HydrationBoundary>
+    </QueryBoundary>
   );
 }

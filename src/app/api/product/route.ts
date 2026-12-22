@@ -1,14 +1,16 @@
 // import { NextApiRequest, NextApiResponse } from 'next';
 import client from '@libs/server/client';
 import { NextRequest, NextResponse } from 'next/server';
-import { SQSClient, SendMessageCommand } from '@aws-sdk/client-sqs';
+import {
+  claimImages,
+  dispatchImages,
+  imageMessage,
+  UploadConflict
+} from '@libs/server/imageUploads';
 
 import { checkActiveSession } from '@libs/server/userAccount';
 import { dbNow } from '@libs/server/utils';
-import {
-  publishProductVersion,
-  retireActiveProVersion
-} from '@libs/server/productVersions';
+import { publishProductVersionInTransaction } from '@libs/server/productVersions';
 export const GET = async (req: NextRequest) => {
   const searchParams = req.nextUrl.searchParams;
   const id = searchParams.get('id');
@@ -87,133 +89,70 @@ export const POST = async (req: NextRequest) => {
   }
   const userId = Number(auth?.userId);
 
-  // const test = await req.json();
-  const productInfo = await req.json();
-  const now = dbNow();
-
-  let feenId = null;
-
-  try {
-    const { productAuth, title, hashtag, description, ratio, tempKey } =
-      productInfo;
-    const imageKey = tempKey.slice(5);
-    const sqs = new SQSClient({ region: process.env.AWS_REGION });
-    const product = await client.product.create({
-      data: {
-        image: imageKey,
-        title,
-        description,
-        userId,
-        auth: !!productAuth,
-        status: 'PROCESSING',
-        ratio,
-        createdAt: now,
-        updatedAt: now
-      }
-    });
-    feenId = product.id;
-    if (product.auth) {
-      await publishProductVersion({ productId: product.id, imageKey });
-    }
-    await client.productHit.create({
-      data: {
-        hit: 0,
-        productId: product.id
-      }
-    });
-    await client.hashTag.create({
-      data: {
-        hashtag,
-        productId: product.id
-      }
-    });
-    await sqs.send(
-      new SendMessageCommand({
-        QueueUrl: process.env.AWS_SQS_QUEUE_URL!,
-        MessageBody: JSON.stringify({
-          feenId,
-          tempKeys: [
-            {
-              boardImageId: { id: feenId },
-              tempUrl: tempKey
-            }
-          ],
-          tableType: 'PRODUCT'
-        })
-      })
+  const body = await req.json().catch(() => null);
+  const { productAuth, title, hashtag, description, ratio, tempKey } =
+    body ?? {};
+  if (
+    typeof title !== 'string' ||
+    !title.trim() ||
+    typeof description !== 'string' ||
+    typeof hashtag !== 'string' ||
+    typeof productAuth !== 'boolean' ||
+    typeof tempKey !== 'string' ||
+    !tempKey.startsWith('temp/') ||
+    !Number.isFinite(Number(ratio)) ||
+    Number(ratio) <= 0
+  )
+    return NextResponse.json(
+      { ok: false, message: '상품 정보와 대표 이미지를 확인해주세요.' },
+      { status: 400 }
     );
+  const now = dbNow();
+  const imageKey = tempKey.slice(5);
+  try {
+    const message = await client.$transaction(async (tx) => {
+      const product = await tx.product.create({
+        data: {
+          image: imageKey,
+          title: title.trim(),
+          description,
+          userId,
+          auth: productAuth,
+          status: 'PROCESSING',
+          ratio: String(ratio),
+          createdAt: now,
+          updatedAt: now
+        }
+      });
+      const productId = product.id;
+      const upload = await claimImages(
+        tx,
+        userId,
+        imageMessage('PRODUCT', productId, [tempKey])
+      );
+      if (productAuth)
+        await publishProductVersionInTransaction(tx, { productId, imageKey });
+      await tx.productHit.create({ data: { hit: 0, productId } });
+      await tx.hashTag.create({ data: { hashtag, productId } });
+      return upload;
+    });
+    const sent = await dispatchImages(message);
     return NextResponse.json({
       ok: true,
       type: 'product',
-      id: product.id
+      id: message.feenId,
+      imageFailed: !sent
     });
   } catch (error) {
-    console.error(error, 'product post fail');
-    if (feenId) {
-      await client.product
-        .update({
-          where: {
-            id: feenId
-          },
-          data: {
-            status: 'FAILED'
-          }
-        })
-        .catch((e) => {
-          console.error('product status 롤백실패', e);
-        });
-      await retireActiveProVersion({
-        productId: feenId,
-        nextStatus: 'TAKEN_DOWN'
-      }).catch((e) => {
-        console.error('product version rollback failed', e);
-      });
-    }
+    if (error instanceof UploadConflict)
+      return NextResponse.json(
+        { ok: false, message: error.message },
+        { status: 409 }
+      );
+    console.error('Product create failed', error);
     return NextResponse.json(
-      {
-        ok: false,
-        message: '업로드실패'
-      },
-      {
-        status: 500
-      }
+      { ok: false, message: '상품 등록에 실패했습니다.' },
+      { status: 500 }
     );
   }
-
-  // const bucketName = process.env.AWS_S3_BUCKET_NAME!;
-
-  // const file = await req.json();
-  // const uuid = uuIdV4();
-  // console.log(file, 'file');
-  // const filetype = file.type.split('/')[1];
-  // const tempKey = `temp/${uuid}.${filetype}`;
-
-  // const s3 = new S3Client({
-  //   region: process.env.AWS_REGION!
-  // });
-  // // const command = new PutObjectCommand({
-  // //   Bucket: bucketName,
-  // //   Key: tempKey,
-  // //   ContentType: file.type,
-  // // });
-
-  // // const url = await getSignedUrl(s3, command, {
-  // //   expiresIn: 60 * 5,
-  // // });
-  // const { url, fields } = await createPresignedPost(s3, {
-  //   Bucket: process.env.AWS_S3_BUCKET_NAME!,
-  //   Key: tempKey,
-  //   Conditions: [
-  //     ['content-length-range', 0, 10485760], // 파일 크기 최대 10MB 강제
-  //     ['starts-with', '$Content-Type', 'image/'] // 이미지 파일만 허용
-  //   ],
-  //   Expires: 60 // 🌟 60초 뒤 티켓 폐기 (리플레이 공격 최소화)
-  // });
-  // return NextResponse.json({
-  //   ok: true,
-  //   data: {
-  //     url,
-  //     fields
-  //   }
-  // });
 };

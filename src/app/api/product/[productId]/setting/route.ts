@@ -1,4 +1,9 @@
-import { SendMessageCommand, SQSClient } from '@aws-sdk/client-sqs';
+import {
+  claimImages,
+  dispatchImages,
+  imageMessage,
+  UploadConflict
+} from '@libs/server/imageUploads';
 import { checkAuth } from '@libs/server/auth';
 import {
   isActiveSessionAccount,
@@ -14,6 +19,7 @@ type UpdateProductBody = {
   hashtag?: unknown;
   productAuth?: unknown;
   tempKey?: unknown;
+  replacingKey?: unknown;
   ratio?: unknown;
 };
 
@@ -99,16 +105,14 @@ export async function PUT(
         saleStatus: true,
         status: true,
         image: true,
-        ratio: true,
+        updatedAt: true,
         title: true,
         description: true,
-        auth: true,
-        user: { select: sessionAccountSelect },
+        ratio: true,
         hashtag: { select: { hashtag: true } },
-        versions: {
-          where: { status: 'ACTIVE' },
-          select: { id: true }
-        }
+        versions: { where: { status: 'ACTIVE' }, select: { id: true } },
+        auth: true,
+        user: { select: sessionAccountSelect }
       }
     });
 
@@ -139,7 +143,27 @@ export async function PUT(
       );
     }
 
-    if (existingProduct.status === 'PROCESSING') {
+    if (existingProduct.status === 'FAILED' && !replacementImage)
+      return NextResponse.json(
+        { ok: false, message: '다시 등록할 이미지를 선택해주세요.' },
+        { status: 400 }
+      );
+    if (
+      body.replacingKey !== undefined &&
+      (existingProduct.image !== body.replacingKey ||
+        existingProduct.status !== 'PROCESSING')
+    )
+      return NextResponse.json(
+        {
+          ok: false,
+          message: '처리 상태가 변경되었습니다. 새로고침 후 확인해주세요.'
+        },
+        { status: 409 }
+      );
+    if (
+      existingProduct.status === 'PROCESSING' &&
+      (!replacementImage || body.replacingKey !== existingProduct.image)
+    ) {
       return NextResponse.json(
         {
           ok: false,
@@ -149,116 +173,83 @@ export async function PUT(
       );
     }
 
-    const updatedProduct = await client.$transaction(async (tx) => {
-      const product = await tx.product.update({
-        where: { id: productId },
-        data: {
-          title,
-          description: body.description as string,
-          auth: body.productAuth as boolean,
-          ...(replacementImage
-            ? {
-                image: replacementImage,
-                ratio: String(body.ratio),
-                status: 'PROCESSING'
-              }
-            : {})
-        }
-      });
-
-      await tx.hashTag.upsert({
-        where: { productId },
-        update: { hashtag: body.hashtag as string },
-        create: { productId, hashtag: body.hashtag as string }
-      });
-
-      if (body.productAuth) {
-        if (!existingProduct.auth || replacementImage) {
-          await publishProductVersionInTransaction(tx, {
-            productId,
-            imageKey: replacementImage ?? existingProduct.image
-          });
-        }
-      } else if (existingProduct.auth) {
-        await tx.productVersion.updateMany({
-          where: { productId, status: 'ACTIVE' },
-          data: { status: 'RETIRED' }
-        });
-      }
-
-      return product;
-    });
-
-    if (body.tempKey && replacementImage) {
-      const sqs = new SQSClient({ region: process.env.AWS_REGION });
-      const s3Payloads = {
-        feenId: productId,
-        tempKeys: [
-          {
-            // Lambda 공통 이미지 처리 함수가 boardImageId.id를 읽으므로
-            // 상품 이미지에도 현재 상품 ID를 전달한다.
-            boardImageId: { id: productId },
-            tempUrl: body.tempKey
+    const { product: updatedProduct, message } = await client.$transaction(
+      async (tx) => {
+        const product = await tx.product.update({
+          where: {
+            id: productId,
+            image: existingProduct.image,
+            updatedAt: existingProduct.updatedAt,
+            status: existingProduct.status,
+            saleStatus: 'ACTIVE'
+          },
+          data: {
+            title,
+            description: body.description as string,
+            auth: body.productAuth as boolean,
+            ...(replacementImage
+              ? {
+                  image: replacementImage,
+                  ratio: String(body.ratio),
+                  status: 'PROCESSING'
+                }
+              : {})
           }
-        ],
-        tableType: 'PRODUCT'
-      };
+        });
 
-      try {
-        await sqs.send(
-          new SendMessageCommand({
-            QueueUrl: process.env.AWS_SQS_QUEUE_URL!,
-            MessageBody: JSON.stringify(s3Payloads)
-          })
-        );
-      } catch (error) {
-        await client.$transaction(async (tx) => {
-          await tx.product.update({
-            where: { id: productId },
-            data: {
-              image: existingProduct.image,
-              ratio: existingProduct.ratio,
-              title: existingProduct.title,
-              description: existingProduct.description,
-              auth: existingProduct.auth,
-              status: existingProduct.status
-            }
-          });
+        await tx.hashTag.upsert({
+          where: { productId },
+          update: { hashtag: body.hashtag as string },
+          create: { productId, hashtag: body.hashtag as string }
+        });
 
+        if (body.productAuth) {
+          if (!existingProduct.auth || replacementImage) {
+            await publishProductVersionInTransaction(tx, {
+              productId,
+              imageKey: replacementImage ?? existingProduct.image
+            });
+          }
+        } else if (existingProduct.auth) {
           await tx.productVersion.updateMany({
             where: { productId, status: 'ACTIVE' },
-            data: { status: 'TAKEN_DOWN' }
+            data: { status: 'RETIRED' }
           });
-          if (existingProduct.versions.length) {
-            await tx.productVersion.updateMany({
-              where: {
-                id: {
-                  in: existingProduct.versions.map((version) => version.id)
-                }
-              },
-              data: { status: 'ACTIVE' }
-            });
-          }
+        }
 
-          if (existingProduct.hashtag) {
-            await tx.hashTag.upsert({
-              where: { productId },
-              update: { hashtag: existingProduct.hashtag.hashtag },
-              create: {
-                productId,
-                hashtag: existingProduct.hashtag.hashtag
-              }
-            });
-          } else {
-            await tx.hashTag.deleteMany({ where: { productId } });
-          }
-        });
-        throw error;
+        const message = replacementImage
+          ? await claimImages(
+              tx,
+              existingProduct.userId,
+              imageMessage('PRODUCT', productId, ['temp/' + replacementImage])
+            )
+          : null;
+        return { product, message };
       }
-    }
-
-    return NextResponse.json({ ok: true, product: updatedProduct });
+    );
+    const sent = message
+      ? await dispatchImages(message, existingProduct)
+      : true;
+    if (!sent && existingProduct.status === 'READY')
+      return NextResponse.json(
+        {
+          ok: false,
+          message:
+            '이미지 전송에 실패해 이전 상품을 복원했습니다. 입력한 내용으로 다시 시도해주세요.'
+        },
+        { status: 503 }
+      );
+    return NextResponse.json({
+      ok: true,
+      product: sent ? updatedProduct : { ...updatedProduct, status: 'FAILED' },
+      imageFailed: !sent
+    });
   } catch (error) {
+    if (error instanceof UploadConflict)
+      return NextResponse.json(
+        { ok: false, message: error.message },
+        { status: 409 }
+      );
     console.error('Product update failed:', error);
     return NextResponse.json(
       { ok: false, message: '상품 수정에 실패했습니다.' },

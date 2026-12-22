@@ -14,7 +14,7 @@ export type BoardEditorData = {
   description: string;
   category: string;
   boardTag: { hashtag: string } | null;
-  images: { id: number; image: string }[];
+  images: { id: number; image: string; status?: string }[];
 };
 
 type ProductEditorProps = {
@@ -39,7 +39,10 @@ export default function ProductEditor({
   const searchParams = useSearchParams();
   const [images, setImages] = useState<UploadImageItem[]>([]);
   const [removedBoardImageIds, setRemovedBoardImageIds] = useState<number[]>(
-    []
+    () =>
+      initialBoard?.images
+        .filter((image) => image.status === 'FAILED')
+        .map((image) => image.id) ?? []
   );
   const [uploadType, setUploadType] = useState<UploadType>(() => {
     if (mode === 'edit') return editType ?? 'product';
@@ -52,9 +55,10 @@ export default function ProductEditor({
   const imageName = initialProduct?.image.endsWith('.jpeg')
     ? initialProduct.image.replace(/\.jpeg$/i, '.jpg')
     : initialProduct?.image;
-  const initialImageUrl = imageName
-    ? `https://d18ktmttqdka9f.cloudfront.net/736x/${imageName}`
-    : undefined;
+  const initialImageUrl =
+    imageName && initialProduct?.status === 'READY'
+      ? `https://d18ktmttqdka9f.cloudfront.net/736x/${imageName}`
+      : undefined;
   const initialBoardImages = initialBoard?.images.map((image) => ({
     id: image.id,
     src: image.image.startsWith('http')
@@ -77,8 +81,16 @@ export default function ProductEditor({
             <p className="text-xs sm:text-sm font-medium text-slate-500 mt-1">
               {mode === 'edit'
                 ? uploadType === 'board'
-                  ? '게시글 정보와 이미지를 수정할 수 있습니다. 이미지는 최대 3장까지 가능합니다.'
-                  : '작업물 정보를 수정하고 이미지를 교체할 수 있습니다.'
+                  ? initialBoard?.images.some(
+                      (image) => image.status === 'FAILED'
+                    )
+                    ? '실패한 이미지는 제외했습니다. 다시 올릴 이미지를 선택하고 저장하세요.'
+                    : '게시글 정보와 이미지를 수정할 수 있습니다. 이미지는 최대 3장까지 가능합니다.'
+                  : initialProduct?.status === 'FAILED'
+                    ? '작성 내용은 저장되어 있습니다. 대표 이미지를 다시 선택해주세요.'
+                    : initialProduct?.status === 'PROCESSING'
+                      ? '처리가 멈춘 경우에만 새 이미지로 교체해주세요.'
+                      : '작업물 정보를 수정하고 이미지를 교체할 수 있습니다.'
                 : uploadType === 'product'
                   ? '대표 이미지 한 장과 상품 정보를 등록하세요.'
                   : '최대 3장의 이미지를 업로드하고 순서를 변경해보세요.'}

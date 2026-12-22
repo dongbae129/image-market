@@ -21,6 +21,8 @@ test('clears the previous account and owner-only profile data on logout', async 
     user: { id: 17, email: 'owner@example.test' }
   });
   client.setQueryData(['userProducts', '17', 'owner'], { products: [] });
+  client.setQueryData(['profileUploads', '17'], [{ id: 4 }]);
+  client.setQueryData(['product', '4'], { product: { status: 'FAILED' } });
   client.setQueryData(['product-purchases'], { purchases: [] });
   client.setQueryData(['getProducts'], { products: [] });
   const { result, unmount } = renderHook(() => useLogout(), {
@@ -33,6 +35,8 @@ test('clears the previous account and owner-only profile data on logout', async 
     await act(() => result.current());
     expect(client.getQueryData(['userInfo'])).toBeNull();
     expect(client.getQueryData(['userInfo', '17'])).toBeUndefined();
+    expect(client.getQueryData(['profileUploads', '17'])).toBeUndefined();
+    expect(client.getQueryData(['product', '4'])).toBeUndefined();
     expect(
       client.getQueryData(['userProducts', '17', 'owner'])
     ).toBeUndefined();

@@ -406,14 +406,14 @@ export default function MediaCanvas({
         ref={fileAddRef}
         type="file"
         multiple
-        accept="image/*"
+        accept="image/jpeg,image/png,image/webp,image/avif"
         className="hidden"
         onChange={handleAddFiles}
       />
       <input
         ref={fileReplaceRef}
         type="file"
-        accept="image/*"
+        accept="image/jpeg,image/png,image/webp,image/avif"
         className="hidden"
         onChange={handleReplaceFile}
       />

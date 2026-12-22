@@ -52,3 +52,20 @@ test('reports a missing token for an anonymous request', async () => {
     message: 'no access token'
   });
 });
+
+test('rejects an expired access token', async () => {
+  jest.useFakeTimers();
+  try {
+    mockAccessToken = createAccessToken('17', 0, 2);
+    jest.advanceTimersByTime(121_000);
+    await expect(checkAuth()).resolves.toMatchObject({ checkError: true });
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('rejects invalid bearer credentials even with a valid cookie', async () => {
+  mockAccessToken = createAccessToken('17', 0, 2);
+  mockAuthorization = 'Bearer invalid';
+  await expect(checkAuth()).resolves.toMatchObject({ checkError: true });
+});

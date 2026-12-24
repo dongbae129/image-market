@@ -14,11 +14,6 @@ interface SignInForm {
 }
 
 const Signin: NextPage = () => {
-  // const { restoreState } = store.getState().user;
-  // const { data } = useQuery<userResponse>({
-  //   queryKey: ['userInfo'],
-  //   enabled: !restoreState
-  // });
   const [errorMsg, setErrorMsg] = useState('');
   const [isRedirecting, setIsRedirecting] = useState(false);
   const [showDeletionDecision, setShowDeletionDecision] = useState(false);

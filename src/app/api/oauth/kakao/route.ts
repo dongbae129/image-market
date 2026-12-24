@@ -185,25 +185,19 @@ export const POST = async (req: NextRequest) => {
         String(existingSocial.user.id),
         existingSocial.user.sessionVersion
       );
-      await client.$transaction([
-        client.user.updateMany({
-          where: {
-            id: existingSocial.user.id,
-            avatarSource: 'AUTO',
-            deletionStatus: 'ACTIVE',
-            deletedAt: null,
-            delete: false,
-            OR: [{ image: null }, { image: { not: kakaoImage } }]
-          },
-          data: { image: kakaoImage }
-        }),
-        client.socialUser.update({
-          where: { id: existingSocial.id },
-          data: { accessToken, refreshToken }
-        })
-      ]);
+      await client.user.updateMany({
+        where: {
+          id: existingSocial.user.id,
+          avatarSource: 'AUTO',
+          deletionStatus: 'ACTIVE',
+          deletedAt: null,
+          delete: false,
+          OR: [{ image: null }, { image: { not: kakaoImage } }]
+        },
+        data: { image: kakaoImage }
+      });
       await setAuthCookies(accessToken, refreshToken);
-      return NextResponse.json({ ok: true, userInfo, accessToken });
+      return NextResponse.json({ ok: true });
     }
 
     const email = userInfo.kakao_account.email;
@@ -260,7 +254,7 @@ export const POST = async (req: NextRequest) => {
       user.sessionVersion
     );
     await setAuthCookies(accessToken, refreshToken);
-    return NextResponse.json({ ok: true, userInfo: user, accessToken });
+    return NextResponse.json({ ok: true });
   } catch (error) {
     console.error(
       'Kakao login failed:',

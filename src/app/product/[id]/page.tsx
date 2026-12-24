@@ -29,6 +29,7 @@ export interface UserHashtagHit {
 
 export type ProductDetailType = {
   ok: boolean;
+  timeExpired?: 'R' | 'F' | 'P';
   product: Product &
     UserHashtagHit & { versions: { id: number; version: number }[] };
 };
@@ -59,8 +60,7 @@ export default async function ProductDetail({ params }: Props) {
     getUserServer().catch(() => undefined),
     queryClient.prefetchQuery({
       queryKey,
-      queryFn: () =>
-        getProduct(id, accessToken) as unknown as Promise<ProductDetailType>,
+      queryFn: () => getProduct(id, accessToken),
       staleTime: 5_000
     }),
     queryClient.prefetchInfiniteQuery({

@@ -1,13 +1,6 @@
-import { Product, User } from '@prisma/client';
+import type { ProductDetailType } from '../page';
 
-export type ProductClient = {
-  ok: boolean;
-  product: Product & {
-    user: Pick<User, 'id' | 'name' | 'image'> &
-      Partial<Pick<User, 'deletionStatus'>>;
-  };
-  timeExpired?: 'R' | 'F' | 'P';
-};
+export type ProductClient = ProductDetailType;
 
 export const getProduct = async (
   productId: string,

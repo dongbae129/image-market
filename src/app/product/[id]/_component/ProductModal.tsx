@@ -1,5 +1,6 @@
 import Modal from '@app/_components/modal';
 import axios from 'axios';
+import { privateApi } from '@libs/client/axiosIntercepotr';
 import { useRouter } from 'next/navigation';
 import React, { Dispatch, SetStateAction } from 'react';
 import { useMutation } from '@tanstack/react-query';
@@ -16,7 +17,7 @@ function ProductModal({
 }: ProductModalProps) {
   const router = useRouter();
   const deleteSend = () =>
-    axios.delete(`/api/product/${productId}`).then((res) => res.data);
+    privateApi.delete(`/api/product/${productId}`).then((res) => res.data);
   const { mutate: deleteMutation } = useMutation({
     mutationFn: deleteSend,
     onSuccess: (res) => {

@@ -23,16 +23,20 @@ export const GET = async (req: NextRequest, { params }: Props) => {
     );
   try {
     const includeFailed = req.nextUrl.searchParams.get('includeFailed') === '1';
-    const session = includeFailed ? await checkActiveSession() : null;
-    const canReadFailed =
-      session?.checkError === false &&
-      Number(session.userId) === Number(userId);
+    const headers = { 'Cache-Control': 'private, no-store' };
+    if (includeFailed) {
+      const session = await checkActiveSession();
+      if (session.checkError)
+        return NextResponse.json({ ok: false }, { status: 401, headers });
+      if (Number(session.userId) !== Number(userId))
+        return NextResponse.json({ ok: false }, { status: 403, headers });
+    }
     const products = await client.product.findMany({
       where: {
         userId: +userId,
         saleStatus: 'ACTIVE',
         moderationHiddenAt: null,
-        status: canReadFailed
+        status: includeFailed
           ? { in: ['READY', 'FAILED', 'PROCESSING'] }
           : 'READY'
       },
@@ -43,9 +47,7 @@ export const GET = async (req: NextRequest, { params }: Props) => {
     });
     return NextResponse.json(
       { products },
-      includeFailed
-        ? { headers: { 'Cache-Control': 'private, no-store' } }
-        : undefined
+      includeFailed ? { headers } : undefined
     );
   } catch (error) {
     console.error(error, 'EEERRR');

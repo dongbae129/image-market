@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import ProductEditor from '@app/upload/_component/ProductEditor';
 import { ProductDetailType } from '@app/product/[id]/page';
-import { privateApi } from '@libs/client/axiosIntercepotr';
+import { getProductClient } from '../_lib/getProductClient';
 import { useCurrentUser } from '@libs/client/useCurrentUser';
 
 const ProductSetting = () => {
@@ -15,12 +15,7 @@ const ProductSetting = () => {
 
   const { data, isLoading, isError } = useQuery<ProductDetailType>({
     queryKey,
-    queryFn: async ({ signal }) =>
-      (
-        await privateApi.get<ProductDetailType>(`/api/product/${productId}`, {
-          signal
-        })
-      ).data,
+    queryFn: ({ signal }) => getProductClient(productId, signal, true),
     initialData: () => queryClient.getQueryData<ProductDetailType>(queryKey),
     initialDataUpdatedAt: () =>
       queryClient.getQueryState(queryKey)?.dataUpdatedAt,

@@ -7,7 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { HashTag, Product, ProductHit } from '@prisma/client';
 import { useForm } from 'react-hook-form';
 import ProductModal from './ProductModal';
-import { getProduct } from '@app/product/[id]/_lib/getProduct';
+import { getProductClient } from '../_lib/getProductClient';
 import sanitizeHtml from 'sanitize-html';
 import { useCurrentUser } from '@libs/client/useCurrentUser';
 export interface UserHashtagHit {
@@ -39,8 +39,7 @@ function ProductInfo({
   const { register } = useForm();
   const { data: queryData } = useQuery<ProductDetailType>({
     queryKey: ['product', productId],
-    queryFn: () =>
-      getProduct(productId) as unknown as Promise<ProductDetailType>,
+    queryFn: ({ signal }) => getProductClient(productId, signal),
     enabled: !!productId && !initialData,
     initialData: initialData
   });

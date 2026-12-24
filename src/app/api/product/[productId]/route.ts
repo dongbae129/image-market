@@ -14,16 +14,23 @@ type Props = {
 };
 export const dynamic = 'force-dynamic';
 
-export const GET = async (_req: NextRequest, { params }: Props) => {
+export const GET = async (req: NextRequest, { params }: Props) => {
   const { productId } = await params;
   const id = Number(productId);
   if (!Number.isInteger(id) || id < 1 || id > 2147483647)
     return NextResponse.json({ ok: false }, { status: 400 });
   const headers = { 'Cache-Control': 'private, no-store' };
   try {
+    const owner =
+      req.nextUrl.searchParams.get('owner') === '1'
+        ? await checkActiveSession()
+        : null;
+    if (owner?.checkError)
+      return NextResponse.json({ ok: false }, { status: 401, headers });
     const product = await client.product.findFirst({
       where: {
         id,
+        ...(owner && { userId: Number(owner.userId) }),
         saleStatus: 'ACTIVE',
         moderationHiddenAt: null
       },
@@ -54,7 +61,7 @@ export const GET = async (_req: NextRequest, { params }: Props) => {
         }
       }
     });
-    if (product && product.status !== 'READY') {
+    if (!owner && product && product.status !== 'READY') {
       const auth = await checkActiveSession();
       if (auth.checkError || Number(auth.userId) !== product.userId)
         return NextResponse.json({ ok: false }, { status: 404, headers });

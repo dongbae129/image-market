@@ -8,7 +8,7 @@ import LikeComment from '@app/@modal/(.)product/[id]/_component/likeComment';
 import ModalImage from '@app/@modal/(.)product/[id]/_component/modalImage';
 import MoreCommentButton from '@app/@modal/(.)product/[id]/_component/moreCommentButton';
 import UserInfo from '@app/@modal/(.)product/[id]/_component/userInfo';
-import { getProduct } from '@app/product/[id]/_lib/getProduct';
+import { getProductClient } from '@app/product/[id]/_lib/getProductClient';
 import DeleteSkeleton from '@components/DeleteSkeleton';
 import DetailModal from '@components/DetailModal';
 import LoadingSkeleton from '@components/LoadingSkeleton';
@@ -31,7 +31,7 @@ export default function IntercetProductPage() {
 
   const { data } = useQuery({
     queryKey: ['product', Number(productId)],
-    queryFn: () => getProduct(productId),
+    queryFn: ({ signal }) => getProductClient(productId, signal),
     enabled: Boolean(productId)
   });
   const { data: currentUser } = useCurrentUser();

@@ -72,3 +72,20 @@ test('public products remain visible to guests', async () => {
     })
   );
 });
+
+test('owner reads require a session before lookup and restrict the query to that account', async () => {
+  const ownerRequest = new NextRequest(
+    'http://localhost/api/product/5?owner=1'
+  );
+  jest.clearAllMocks();
+  expect((await GET(ownerRequest, context)).status).toBe(401);
+  expect(client.product.findFirst).not.toHaveBeenCalled();
+  mockToken = createAccessToken('17', 0, 2);
+  jest.mocked(client.product.findFirst).mockResolvedValueOnce(null);
+  expect((await GET(ownerRequest, context)).status).toBe(404);
+  expect(client.product.findFirst).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({ userId: 17, id: 5 })
+    })
+  );
+});

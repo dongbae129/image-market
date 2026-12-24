@@ -129,7 +129,6 @@ const config: Config = {
   moduleNameMapper: {
     '^@components/(.*)': '<rootDir>/src/app/_components/$1',
     '^@libs/(.*)': '<rootDir>/src/libs/$1',
-    '^@reducers/(.*)': '<rootDir>/src/reducers/$1',
     '^@pages/(.*)': '<rootDir>/src/pages/$1',
     '^@app/(.*)': '<rootDir>/src/app/$1',
     '^@mocks/(.*)': '<rootDir>/src/mocks/$1',

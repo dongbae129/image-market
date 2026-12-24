@@ -13,6 +13,8 @@ import ProductProBadge from '@components/ProductProBadge';
 import { useProfileUser } from '@app/profile/_lib/useProfileUser';
 import { profileProductsKey } from '@app/profile/_lib/profileQueries';
 import { getUserProducts } from '@app/profile/_lib/getUserProducts';
+import { privateApi } from '@libs/client/axiosIntercepotr';
+import type { Product } from '@prisma/client';
 import thumbnailStyles from './ProfileThumbnail.module.css';
 
 function prepareThumbnail(image: HTMLImageElement | null) {
@@ -124,8 +126,14 @@ export default function UserMasnoryProducts({
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage, status } =
     useInfiniteQuery({
       queryKey: profileProductsKey(name, isOwner),
-      queryFn: ({ pageParam = 0 }) =>
-        getUserProducts(name, pageParam, Boolean(isOwner)),
+      queryFn: async ({ pageParam, signal }) => {
+        if (!isOwner) return getUserProducts(name, pageParam);
+        const { data } = await privateApi.get<{ products: Product[] }>(
+          `/api/user/${name}/products`,
+          { params: { cursor: pageParam, includeFailed: 1 }, signal }
+        );
+        return data;
+      },
       initialPageParam: 0,
       enabled: !profilePending,
       staleTime: 5_000,
@@ -138,10 +146,10 @@ export default function UserMasnoryProducts({
 
   // 무한 스크롤 트리거
   useEffect(() => {
-    if (inView && hasNextPage && !isFetchingNextPage) {
+    if (inView && hasNextPage && !isFetchingNextPage && status !== 'error') {
       fetchNextPage();
     }
-  }, [inView, hasNextPage, isFetchingNextPage, fetchNextPage]);
+  }, [inView, hasNextPage, isFetchingNextPage, fetchNextPage, status]);
 
   // Hydration 및 리사이즈 이벤트
   useEffect(() => {
@@ -377,7 +385,15 @@ export default function UserMasnoryProducts({
         </p>
       )}
 
-      {!hasNextPage && status !== 'pending' && (
+      {status === 'error' && (
+        <p role="alert" className="text-center py-4 text-sm">
+          상품 목록을 불러오지 못했습니다.{' '}
+          <button type="button" onClick={() => void fetchNextPage()}>
+            다시 시도
+          </button>
+        </p>
+      )}
+      {!hasNextPage && status === 'success' && (
         <p className="text-center py-10 text-gray-400 text-sm">
           No more items to load.
         </p>

@@ -150,8 +150,9 @@ Next.js 16.5.1 적용 후 Node.js 24.15.0에서 `npm run build`를 다시 실행
 
 ### 인증·권한·구매
 
+- **새 세션의 인증 작업은 [기능별 인수인계 문서](docs/AUTH_HANDOFF.md)에서 시작한다.** Next.js BFF는 인증 API에만 적용한다. 일반 서비스 API는 백엔드로 직접 요청한다. 현재 백엔드는 Next.js Route Handler이며 향후 Express 또는 NestJS로 이관할 계획이다.
 - 로그인 화면은 `POST /api/auth/login`을 사용한다. 로컬 사용자·탈퇴 상태를 Prisma로 확인한 뒤 일반 로그인은 `EXPRESS_BACKEND_URL`의 `/api/authlogin`에 위임한다. 저장소 내 별도 `/api/login`·`/api/authlogin`도 활성 Route Handler다. Kakao는 `/kakaoHandler` → `/api/oauth/kakao`에서 코드 교환·계정 조회/생성을 하고, 로컬 계정 연결 시 짧은 목적 제한 증명과 비밀번호를 확인한다.
-- API의 `checkAuth`는 Authorization Bearer 또는 `accessToken` 쿠키를 읽고 JWT 서명·목적 제한·사용자 ID를 확인한 뒤 DB에서 활성 계정인지 검사한다. Product/Board 수정·삭제와 프로필 작업 API는 서버에서 소유자를 확인한다. `src/proxy.ts`는 홈·프로필·로그인·가입 경로의 세션 확인·재발급을 보조한다. 로그인 화면 및 인터셉터가 사용하는 BFF 경로와 Proxy·기존 fetcher의 로컬 재발급 경로가 공존한다.
+- API의 `checkAuth`는 Authorization Bearer 또는 `accessToken` 쿠키를 읽고 JWT를 검증한다. `checkActiveSession`·`getAuthenticatedAccount` 또는 조회한 계정에 대한 `isActiveSessionAccount` 검사가 활성 상태와 세션 버전을 확인한다. Product/Board 수정·삭제와 프로필 작업 API는 서버에서 소유자를 확인한다. `src/proxy.ts`는 홈·프로필·관리자·로그인·가입 경로의 세션 처리를 보조한다. CSR의 `privateApi`는 `POST /api/auth/restore`, Proxy는 `POST /api/user/restore`를 사용한다.
 - 로컬 토큰 발급은 access **15분**, refresh **14일**을 사용한다. refresh의 `familyId/jti`는 앱 프로세스의 `Map`에서 관리하는 경로가 있다. 인증 쿠키 옵션과 JWT 수명은 호출 경로별로 확인해야 한다. 회원 탈퇴는 기본 **7일** 유예와 재인증·취소 경로를 두고, 최종 단계에서 계정 프로필 익명화·상품 철회·Board 삭제 발행·아바타 정리·필요 시 Kakao 연결 해제를 처리한다.
 - Pro 구매는 `ProductVersion` 단위이며 코인 또는 보너스 쿠폰을 차감하고 `ProductEntitlement`를 기록한다. 구매는 트랜잭션, 잔액 조건, 유니크 제약과 멱등 키를 사용한다. 활성 계정의 무료 상품 다운로드는 `736x/`, 권한이 있는 Pro 버전은 `original/`에 대해 **300초** S3 서명 URL을 반환한다. PortOne 코인 충전은 별도 `/api/pay` 흐름이다.
 

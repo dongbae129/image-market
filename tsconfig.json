@@ -32,9 +32,6 @@
       "@mocks/*": [
         "src/mocks/*"
       ],
-      "@reducers/*": [
-        "src/reducers/*"
-      ],
       "@pages/*": [
         "src/pages/*"
       ],

@@ -7,10 +7,8 @@ import { IoIosSearch } from 'react-icons/io';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { getFetch } from '@libs/client/fetcher';
-// import { useSelector } from 'react-redux';
 import { User } from '@prisma/client';
 import Sidebar from './sidebar';
-import store from '@/reducers/store';
 
 interface HeadSearch {
   search: string;
@@ -30,14 +28,6 @@ const HeadMenu: NextPage = () => {
   const router = useRouter();
   const { register, handleSubmit } = useForm<HeadSearch>();
 
-  // const { accessToken } = useSelector((state: any) => state.user);
-  const accessToken = 'qwdqf';
-  // const getSearchData = (search: string) =>
-  //   axios.get(`/api/product?search=${search}`).then((res) => res.data);
-
-  const header = {
-    headers: { authorization: `Bearer ${accessToken}` }
-  };
   const onValid = ({ search }: HeadSearch) => {
     // searchElementRef.current?.click();
     router.push(`/product?search=${search}`);
@@ -48,9 +38,7 @@ const HeadMenu: NextPage = () => {
   };
   const { data: userInfo } = useQuery<userResponse>({
     queryKey: ['userInfo'],
-    queryFn: getFetch('/api/user'),
-
-    enabled: !store.getState().user.restoreState
+    queryFn: () => getFetch<userResponse>('/api/user')
   });
   return (
     <div className="headmenuwrap z-10 bg-white relative">

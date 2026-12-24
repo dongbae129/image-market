@@ -6,7 +6,6 @@ import { privateApi } from '@libs/client/axiosIntercepotr';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
-import store from '@/reducers/store';
 import ProfileAvatarEditor, { type AvatarDraft } from './ProfileAvatarEditor';
 
 type SettingsUser = {
@@ -109,7 +108,6 @@ export default function ProfileSettingsForm() {
   const { data, isLoading, isError } = useQuery<UserResponse>({
     queryKey: ['userInfo'],
     queryFn: () => getFetch('/api/user'),
-    enabled: !store.getState().user.restoreState,
     refetchOnMount: false
   });
   const user = data?.user;

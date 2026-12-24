@@ -5,7 +5,12 @@ import UploadImage, { UploadImageProps } from '@app/_components/uploadImage';
 import { useRouter } from 'next/router';
 import userEvent from '@testing-library/user-event';
 import { newAxios } from '@libs/client/fetcher';
-import { Wrapper } from '@app/signin.test';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+
+function Wrapper({ children }: React.PropsWithChildren) {
+  const [client] = React.useState(() => new QueryClient());
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+}
 
 const axiosPostResponse = {
   data: {

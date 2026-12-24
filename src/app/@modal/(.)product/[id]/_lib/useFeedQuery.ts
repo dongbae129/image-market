@@ -1,8 +1,6 @@
 'use client';
-import {
-  getProduct,
-  type ProductClient
-} from '@app/product/[id]/_lib/getProduct';
+import { getProductClient } from '@app/product/[id]/_lib/getProductClient';
+import type { ProductClient } from '@app/product/[id]/_lib/getProduct';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 export function useFeedDetail(productId: string) {
@@ -10,7 +8,7 @@ export function useFeedDetail(productId: string) {
 
   return useQuery({
     queryKey: ['product', +productId],
-    queryFn: () => getProduct(productId),
+    queryFn: ({ signal }) => getProductClient(productId, signal),
     initialData: () => {
       // 리스트 캐시에서 초기 데이터(썸네일 등) 가져오기
       return queryClient.getQueryData<ProductClient>(['product', +productId]);

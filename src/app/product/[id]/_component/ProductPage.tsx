@@ -3,12 +3,12 @@ import ProductChat from '@app/product/[id]/_component/ProductChat';
 import ProductChatForm from '@app/product/[id]/_component/ProductChatForm';
 import ProductImage from '@app/product/[id]/_component/ProductImage';
 import ProductInfo from '@app/product/[id]/_component/ProductInfo';
-import { getProduct } from '@app/product/[id]/_lib/getProduct';
+import { getProductClient } from '../_lib/getProductClient';
 import { UserHashtagHit } from '@app/product/[id]/page';
 import LoadingSkeleton from '@components/LoadingSkeleton';
 import { useCurrentUser } from '@libs/client/useCurrentUser';
 import { Product } from '@prisma/client';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useEffect, useRef } from 'react';
 
@@ -49,12 +49,23 @@ function ProductImageFailure({ product }: { product: Product }) {
 
 export default function ProductPage({ id, ownerEmail }: ProductPageProps) {
   const trackedHitProductRef = useRef<string | undefined>(undefined);
-  const { data } = useQuery<ProductDetailType>({
+  const client = useQueryClient();
+  const { data, isError, refetch } = useQuery<ProductDetailType>({
     queryKey: ['product', id],
-    queryFn: () => getProduct(id) as unknown as ProductDetailType,
+    queryFn: ({ queryKey, signal }) => {
+      const status =
+        client.getQueryData<ProductDetailType>(queryKey)?.product?.status;
+      return getProductClient(
+        id,
+        signal,
+        status === 'PROCESSING' || status === 'FAILED'
+      );
+    },
     staleTime: 2 * 1000,
     refetchInterval: (query) =>
-      query.state.data?.product?.status === 'PROCESSING' ? 2_000 : false
+      !query.state.error && query.state.data?.product?.status === 'PROCESSING'
+        ? 2_000
+        : false
   });
   const product = data?.product;
 
@@ -66,6 +77,17 @@ export default function ProductPage({ id, ownerEmail }: ProductPageProps) {
     );
   }, [id]);
 
+  if (isError && product?.status !== 'READY')
+    return (
+      <main className="product-detail">
+        <div className="product-empty">
+          <p>상품 정보를 불러오지 못했습니다.</p>
+          <button type="button" onClick={() => void refetch()}>
+            다시 시도
+          </button>
+        </div>
+      </main>
+    );
   if (product?.status === 'PROCESSING') return <LoadingSkeleton />;
   if (product?.status === 'FAILED')
     return <ProductImageFailure product={product} />;

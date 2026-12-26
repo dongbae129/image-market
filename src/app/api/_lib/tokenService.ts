@@ -9,18 +9,21 @@ export const sessionDB =
   globalForSession.sessionDB ?? new Map<string, string>();
 globalForSession.sessionDB = sessionDB;
 
+export const ACCESS_TOKEN_SECONDS = 15 * 60;
+export const REFRESH_TOKEN_SECONDS = 14 * 24 * 60 * 60;
+
 export function generateAndSaveTokens(userId: string, sessionVersion: number) {
   const familyId = uuidv4();
   const jti = uuidv4();
   const accessToken = jwt.sign(
     { userId, sessionVersion },
     process.env.ACCESS_TOKEN_SECRET,
-    { expiresIn: '15m' }
+    { expiresIn: ACCESS_TOKEN_SECONDS }
   );
   const refreshToken = jwt.sign(
     { userId, sessionVersion, familyId, jti, refreshIssuer: 'app' },
     process.env.REFRESH_TOKEN_SECRET,
-    { expiresIn: '14d' }
+    { expiresIn: REFRESH_TOKEN_SECONDS }
   );
   sessionDB.set(familyId, jti);
   return { accessToken, refreshToken };

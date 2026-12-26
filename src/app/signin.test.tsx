@@ -16,6 +16,7 @@ async function submitLogin() {
   await user.type(screen.getByLabelText('아이디'), 'sample');
   await user.type(screen.getByLabelText('비밀번호'), 'example');
   await user.click(screen.getByRole('button', { name: 'LOGIN' }));
+  return user;
 }
 
 test('submits credentials to the BFF and waits for navigation without a token in the response', async () => {
@@ -42,3 +43,46 @@ test('shows a BFF login error and allows another attempt', async () => {
   expect(screen.getByRole('status')).toHaveTextContent('로그인 실패');
   expect(screen.getByRole('button', { name: 'LOGIN' })).toBeEnabled();
 });
+
+test.each([
+  {
+    deletionExpired: false,
+    action: '탈퇴 취소',
+    endpoint: 'cancel',
+    fields: {}
+  },
+  {
+    deletionExpired: true,
+    action: '최종 탈퇴',
+    endpoint: 'finalize',
+    fields: { confirmFinalDeletion: true }
+  }
+])(
+  'sends the request date from a pending login when choosing $action',
+  async ({ deletionExpired, action, endpoint, fields }) => {
+    const deletionRequestedAt = '2026-06-01T00:00:00.000Z';
+    const post = jest
+      .spyOn(axios, 'post')
+      .mockRejectedValueOnce({
+        response: {
+          status: 423,
+          data: {
+            pendingDeletion: true,
+            deletionRequestedAt,
+            deletionScheduledAt: '2026-06-08T00:00:00.000Z',
+            deletionExpired
+          }
+        }
+      })
+      .mockRejectedValueOnce(new Error('test failure'));
+    jest.spyOn(window, 'confirm').mockReturnValue(true);
+    const user = await submitLogin();
+
+    await user.click(await screen.findByRole('button', { name: action }));
+
+    expect(post).toHaveBeenLastCalledWith(`/api/user/deletion/${endpoint}`, {
+      deletionRequestedAt,
+      ...fields
+    });
+  }
+);

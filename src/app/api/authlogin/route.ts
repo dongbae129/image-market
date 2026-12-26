@@ -1,132 +1,85 @@
-import { findLocalLoginAccount } from '@libs/server/sessionVersion';
+import { timingSafeEqual } from 'node:crypto';
 import bcrypt from 'bcrypt';
-
-import { NextRequest, NextResponse } from 'next/server';
-import { generateAndSaveTokens } from '@app/api/_lib/tokenService';
+import { NextResponse } from 'next/server';
+import { loginCredentials } from '@app/api/_lib/loginContract';
+import {
+  ACCESS_TOKEN_SECONDS,
+  REFRESH_TOKEN_SECONDS,
+  generateAndSaveTokens
+} from '@app/api/_lib/tokenService';
+import { findLocalLoginAccount } from '@libs/server/sessionVersion';
 import { createDeletionLoginChallenge } from '@libs/server/userDeletion';
-import { setDeletionDecisionCookie } from '@app/api/_lib/deletionDecisionCookie';
 
-export const POST = async (req: NextRequest) => {
-  const body = await req.json();
-  const { userId, password } = body;
+function reply(data: object, status: number) {
+  return NextResponse.json(data, {
+    status,
+    headers: { 'Cache-Control': 'no-store' }
+  });
+}
+
+export async function POST(request: Request) {
+  const secret = process.env.AUTH_BFF_SECRET;
+  if (!secret) return reply({ code: 'UNAVAILABLE' }, 503);
+
+  const expected = Buffer.from(`Bearer ${secret}`);
+  const provided = Buffer.from(request.headers.get('authorization') ?? '');
   if (
-    typeof userId !== 'string' ||
-    !userId ||
-    typeof password !== 'string' ||
-    !password
+    provided.length !== expected.length ||
+    !timingSafeEqual(provided, expected)
   ) {
-    return NextResponse.json(
-      {
-        error: 'id and password is required!'
-      },
-      {
-        status: 400
-      }
-    );
+    return reply({ code: 'BFF_REQUIRED' }, 403);
   }
-  try {
-    const localUser = await findLocalLoginAccount(userId);
-    if (!localUser) {
-      return NextResponse.json(
-        {
-          message: 'invalid id or wrong password'
-        },
-        {
-          status: 401
-        }
-      );
-    }
-    const mainUser = localUser.user;
 
-    if (!mainUser) {
-      return NextResponse.json(
-        {
-          message: 'invalid id or wrong password'
-        },
-        {
-          status: 401
-        }
-      );
-    } else if (
-      mainUser?.deletionStatus === 'PENDING' &&
-      mainUser.deletionRequestedAt &&
-      !mainUser.deletedAt
+  const input = loginCredentials.safeParse(
+    await request.json().catch(() => null)
+  );
+  if (!input.success) return reply({ code: 'INVALID_INPUT' }, 400);
+
+  try {
+    const { userId, password } = input.data;
+    const account = await findLocalLoginAccount(userId);
+    if (!account?.user || !(await bcrypt.compare(password, account.password))) {
+      return reply({ code: 'INVALID_CREDENTIALS' }, 401);
+    }
+
+    const user = account.user;
+    if (
+      user.deletionStatus === 'PENDING' &&
+      user.deletionRequestedAt &&
+      !user.deletedAt
     ) {
-      const comparepassw = await bcrypt.compare(password, localUser.password);
-      if (!comparepassw) {
-        return NextResponse.json(
-          { message: 'invalid id or wrong password' },
-          { status: 401 }
-        );
-      }
-      const finalConfirmation = Boolean(
-        mainUser.deletionScheduledAt &&
-          mainUser.deletionScheduledAt <= new Date()
-      );
-      const response = NextResponse.json(
+      return reply(
         {
           pendingDeletion: true,
-          deletionRequestedAt: mainUser.deletionRequestedAt,
-          deletionScheduledAt: mainUser.deletionScheduledAt,
-          deletionExpired: finalConfirmation,
-          message: finalConfirmation
-            ? '탈퇴 유예기간이 끝났습니다. 최종 탈퇴 여부를 선택해주세요.'
-            : '탈퇴 신청된 계정입니다. 취소 여부만 선택할 수 있습니다.'
+          deletionRequestedAt: user.deletionRequestedAt.toISOString(),
+          deletionScheduledAt: user.deletionScheduledAt?.toISOString() ?? null,
+          deletionExpired: Boolean(
+            user.deletionScheduledAt &&
+              user.deletionScheduledAt.getTime() <= Date.now()
+          ),
+          decisionToken: createDeletionLoginChallenge(
+            user.id,
+            user.deletionRequestedAt
+          )
         },
-        { status: 423 }
-      );
-      return setDeletionDecisionCookie(
-        response,
-        createDeletionLoginChallenge(mainUser.id, mainUser.deletionRequestedAt)
-      );
-    } else if (
-      mainUser?.delete ||
-      mainUser?.deletionStatus !== 'ACTIVE' ||
-      mainUser?.deletedAt
-    ) {
-      return NextResponse.json(
-        {
-          message: 'already deleted user'
-        },
-        {
-          status: 401
-        }
+        423
       );
     }
-    const comparepassw = await bcrypt.compare(password, localUser.password);
-    if (comparepassw) {
-      const { accessToken, refreshToken } = await generateAndSaveTokens(
-        mainUser.id.toString(),
-        mainUser.sessionVersion
-      );
+    if (user.delete || user.deletionStatus !== 'ACTIVE' || user.deletedAt) {
+      return reply({ code: 'ACCOUNT_DELETED' }, 403);
+    }
 
-      return NextResponse.json({
-        message: 'login success',
-        refreshToken,
-        accessToken,
-        acEx: 60 * 15,
-        reEx: 60 * 60 * 24 * 14
-      });
-    } else {
-      return NextResponse.json(
-        {
-          ok: false,
-          message: 'password is incorrected'
-        },
-        {
-          status: 401
-        }
-      );
-    }
-  } catch (error) {
-    console.error('Local login failed:', (error as { code?: string })?.code);
-    return NextResponse.json(
+    const tokens = generateAndSaveTokens(String(user.id), user.sessionVersion);
+    return reply(
       {
-        message: 'login server error'
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken,
+        acEx: ACCESS_TOKEN_SECONDS,
+        reEx: REFRESH_TOKEN_SECONDS
       },
-      {
-        status: 500
-      }
+      200
     );
+  } catch {
+    return reply({ code: 'UNAVAILABLE' }, 503);
   }
-};
+}

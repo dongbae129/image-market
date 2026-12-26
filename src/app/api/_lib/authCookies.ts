@@ -1,9 +1,15 @@
 // src/lib/auth-cookies.ts
 import { cookies } from 'next/headers';
 
+export type AuthCookieLifetimes = { access: number; refresh: number };
+
 export async function setAuthCookies(
   accessToken: string,
-  refreshToken: string
+  refreshToken: string,
+  expiresIn: AuthCookieLifetimes = {
+    access: 60 * 15,
+    refresh: 60 * 60 * 24 * 14
+  }
 ) {
   const cookieStore = await cookies();
 
@@ -16,11 +22,11 @@ export async function setAuthCookies(
 
   cookieStore.set('accessToken', accessToken, {
     ...cookieOptions,
-    maxAge: 60 * 15
+    maxAge: expiresIn.access
   });
   cookieStore.set('refreshToken', refreshToken, {
     ...cookieOptions,
-    maxAge: 60 * 60 * 24 * 14
+    maxAge: expiresIn.refresh
   });
 }
 

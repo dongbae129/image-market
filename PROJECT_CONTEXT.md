@@ -151,7 +151,7 @@ Next.js 16.5.1 적용 후 Node.js 24.15.0에서 `npm run build`를 다시 실행
 ### 인증·권한·구매
 
 - **새 세션의 인증 작업은 [기능별 인수인계 문서](docs/AUTH_HANDOFF.md)에서 시작한다.** Next.js BFF는 인증 API에만 적용한다. 일반 서비스 API는 백엔드로 직접 요청한다. 현재 백엔드는 Next.js Route Handler이며 향후 Express 또는 NestJS로 이관할 계획이다.
-- 로그인 화면은 `POST /api/auth/login`을 사용한다. 로컬 사용자·탈퇴 상태를 Prisma로 확인한 뒤 일반 로그인은 `EXPRESS_BACKEND_URL`의 `/api/authlogin`에 위임한다. 저장소 내 별도 `/api/login`·`/api/authlogin`도 활성 Route Handler다. Kakao는 `/kakaoHandler` → `/api/oauth/kakao`에서 코드 교환·계정 조회/생성을 하고, 로컬 계정 연결 시 짧은 목적 제한 증명과 비밀번호를 확인한다.
+- 로그인 화면은 `POST /api/auth/login`을 사용한다. BFF는 같은 출처에서도 `EXPRESS_BACKEND_URL`의 `POST /api/authlogin`으로 HTTP 요청을 중계하고 응답 변환과 브라우저 쿠키 처리를 맡는다. 백엔드는 서버 전용 `AUTH_BFF_SECRET`을 확인한 뒤 계정 조회·비밀번호 검증·계정 상태 판단·토큰 발급을 수행한다. 기존 `/api/login`은 폐기했다. Kakao는 `/kakaoHandler` → `/api/oauth/kakao`에서 코드 교환·계정 조회/생성을 하고, 로컬 계정 연결 시 짧은 목적 제한 증명과 비밀번호를 확인한다.
 - API의 `checkAuth`는 Authorization Bearer 또는 `accessToken` 쿠키를 읽고 JWT를 검증한다. `checkActiveSession`·`getAuthenticatedAccount` 또는 조회한 계정에 대한 `isActiveSessionAccount` 검사가 활성 상태와 세션 버전을 확인한다. Product/Board 수정·삭제와 프로필 작업 API는 서버에서 소유자를 확인한다. `src/proxy.ts`는 홈·프로필·관리자·로그인·가입 경로의 세션 처리를 보조한다. CSR의 `privateApi`는 `POST /api/auth/restore`, Proxy는 `POST /api/user/restore`를 사용한다.
 - 로컬 토큰 발급은 access **15분**, refresh **14일**을 사용한다. refresh의 `familyId/jti`는 앱 프로세스의 `Map`에서 관리하는 경로가 있다. 인증 쿠키 옵션과 JWT 수명은 호출 경로별로 확인해야 한다. 회원 탈퇴는 기본 **7일** 유예와 재인증·취소 경로를 두고, 최종 단계에서 계정 프로필 익명화·상품 철회·Board 삭제 발행·아바타 정리·필요 시 Kakao 연결 해제를 처리한다.
 - Pro 구매는 `ProductVersion` 단위이며 코인 또는 보너스 쿠폰을 차감하고 `ProductEntitlement`를 기록한다. 구매는 트랜잭션, 잔액 조건, 유니크 제약과 멱등 키를 사용한다. 활성 계정의 무료 상품 다운로드는 `736x/`, 권한이 있는 Pro 버전은 `original/`에 대해 **300초** S3 서명 URL을 반환한다. PortOne 코인 충전은 별도 `/api/pay` 흐름이다.
@@ -197,7 +197,7 @@ Next.js 16.5.1 적용 후 Node.js 24.15.0에서 `npm run build`를 다시 실행
 | --- | --- |
 | Next.js DB | `DATABASE_URL`은 Prisma 접속, `DIRECT_URL`은 Prisma 직접 연결 설정. 실제 pooler 사용 방식이나 연결 한도는 미확인이다. |
 | Next.js AWS | `AWS_REGION`, `AWS_S3_BUCKET_NAME`, `AWS_SQS_QUEUE_URL`. 구형 R2 업로드에는 `NEXT_R2_S3_CLIENT_ENDPOINT`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` 참조도 남아 있다. |
-| Next.js 인증·운영 | `ACCESS_TOKEN_SECRET`, `REFRESH_TOKEN_SECRET`, `EXPRESS_BACKEND_URL`, `ACCOUNT_ID_HMAC_SECRET`, `ACCOUNT_DELETION_GRACE_PERIOD_MS`, `CRON_SECRET`, `KAKAO_ADMIN_KEY`, `EMAIL_SERVICE`, `EMAIL_USER`, `EMAIL_PASSWORD`. |
+| Next.js 인증·운영 | `ACCESS_TOKEN_SECRET`, `REFRESH_TOKEN_SECRET`, `EXPRESS_BACKEND_URL`, `AUTH_BFF_SECRET`, `ACCOUNT_ID_HMAC_SECRET`, `ACCOUNT_DELETION_GRACE_PERIOD_MS`, `CRON_SECRET`, `KAKAO_ADMIN_KEY`, `EMAIL_SERVICE`, `EMAIL_USER`, `EMAIL_PASSWORD`. |
 | Next.js 공개 설정 | `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_KAKAO_CLIENT_ID`, `NEXT_PUBLIC_KAKAO_REDIRECT_URI`. 코드에 `NEXT_PUBLIC_KAKAO_CLIENT_SECRET` 참조가 있어 서버 전용 이름으로 이전하고 배포물 노출 여부를 점검할 필요가 있다. [Next.js 환경변수 문서](https://nextjs.org/docs/14/app/building-your-application/configuring/environment-variables) |
 | main·DLQ 공통 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `BUCKET_NAME`. `SOURCE_PREFIX`, `TARGET_474_PREFIX`, `TARGET_736_PREFIX`의 기본값은 각각 `original/`, `474x/`, `736x/`다. 서버·다운로드·CDN 경로 일부가 이 기본값을 하드코딩하므로 Lambda 변수만 바꾸면 경로가 어긋날 수 있다. |
 | main 추가 | `PROFILE_IMAGE_CDN_URL`. 미설정 시 코드 내 CloudFront origin을 사용한다. 앱의 `AWS_S3_BUCKET_NAME`과 Lambda의 `BUCKET_NAME`은 같은 대상 버킷을 가리키도록 구성해야 한다. |

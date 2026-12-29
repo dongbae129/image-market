@@ -6,6 +6,14 @@ export type SessionClaims = {
   refreshIssuer?: unknown;
 };
 
+export type RefreshClaims = SessionClaims & {
+  userId?: string | number;
+  id?: number;
+  familyId?: string;
+  jti?: string;
+  exp?: number;
+};
+
 export function isCurrentSession(
   claims: SessionClaims,
   currentVersion: number

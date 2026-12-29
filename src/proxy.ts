@@ -43,6 +43,8 @@ export async function proxy(request: NextRequest) {
         return new NextResponse(null, { status: 503 });
       }
     }
+    if (res.status === 409 || res.status === 503)
+      return new NextResponse(null, { status: res.status });
     return clearAuthCookies(
       NextResponse.redirect(new URL('/signin', request.url))
     );

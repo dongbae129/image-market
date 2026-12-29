@@ -69,7 +69,10 @@ export async function POST(request: Request) {
       return reply({ code: 'ACCOUNT_DELETED' }, 403);
     }
 
-    const tokens = generateAndSaveTokens(String(user.id), user.sessionVersion);
+    const tokens = await generateAndSaveTokens(
+      String(user.id),
+      user.sessionVersion
+    );
     return reply(
       {
         accessToken: tokens.accessToken,

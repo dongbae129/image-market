@@ -1,11 +1,11 @@
 import { clearAuthCookies, writeAuthCookies } from '@app/api/_lib/authCookies';
 import { NextRequest, NextResponse } from 'next/server';
-import { verify, type JwtPayload } from 'jsonwebtoken';
+import { verify } from 'jsonwebtoken';
 import client from '@libs/server/client';
 import { rotateSessionByIssuer } from '@app/api/_lib/expressSession';
 import {
   isCurrentSession,
-  type SessionClaims
+  type RefreshClaims
 } from '@libs/server/sessionVersion';
 
 export async function POST(request: NextRequest) {
@@ -17,13 +17,7 @@ export async function POST(request: NextRequest) {
     const decoded = verify(
       refreshToken,
       process.env.REFRESH_TOKEN_SECRET
-    ) as JwtPayload &
-      SessionClaims & {
-        userId?: string;
-        id?: number;
-        familyId?: string;
-        jti?: string;
-      };
+    ) as RefreshClaims;
     const id = Number(decoded.userId ?? decoded.id);
     const user =
       Number.isSafeInteger(id) && id > 0
@@ -53,7 +47,7 @@ export async function POST(request: NextRequest) {
     if (!isCurrentSession(decoded, user.sessionVersion))
       throw new Error('Session version is no longer current');
 
-    const tokens = await rotateSessionByIssuer(
+    const result = await rotateSessionByIssuer(
       refreshToken,
       decoded,
       id,
@@ -61,8 +55,15 @@ export async function POST(request: NextRequest) {
       request.nextUrl.origin,
       'express'
     );
-    if (!tokens) throw new Error('Refresh session is invalid');
+    if (result.status === 'duplicate' || result.status === 'unavailable')
+      return NextResponse.json(
+        { success: false, code: result.status },
+        { status: result.status === 'duplicate' ? 409 : 503 }
+      );
+    if (result.status !== 'rotated')
+      throw new Error('Refresh session is invalid');
 
+    const { tokens } = result;
     const response = NextResponse.json({ success: true });
     writeAuthCookies(response.cookies, tokens.accessToken, tokens.refreshToken);
     return response;

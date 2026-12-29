@@ -1,6 +1,9 @@
 /** @jest-environment node */
 
-import { sign } from 'jsonwebtoken';
+import { sign, verify, type JwtPayload } from 'jsonwebtoken';
+import { generateAndSaveTokens } from '../_lib/tokenService';
+import { sessionStore } from '../_lib/sessionStore';
+import { POST as backendRestore } from '../user/restore/route';
 import { NextRequest, type NextResponse } from 'next/server';
 import { proxy } from '../../../proxy';
 import { POST as restore } from './restore/route';
@@ -11,7 +14,9 @@ jest.mock('@libs/server/client', () => ({
     findUnique: async () => ({ deletionStatus: 'ACTIVE', sessionVersion: 0 })
   }
 }));
-jest.mock('uuid', () => ({ v4: jest.fn() }));
+jest.mock('uuid', () => ({
+  v4: () => jest.requireActual('node:crypto').randomUUID()
+}));
 
 const env = process.env;
 const now = Date.parse('2026-12-01T00:00:00Z');
@@ -24,10 +29,19 @@ const pair = {
   accessToken: sign({ id: 1, exp: now / 1000 + 77 }, 'test-access'),
   newRefreshToken: sign({ id: 1, exp: now / 1000 + 555 }, secret)
 };
-function request(path: string) {
+function request(path: string, refreshToken = token) {
   return new NextRequest('https://front.example.test' + path, {
-    headers: { cookie: 'refreshToken=' + token }
+    headers: { cookie: 'refreshToken=' + refreshToken }
   });
+}
+
+function refreshBackend(refreshToken: string) {
+  return backendRestore(
+    new NextRequest('https://front.example.test/api/user/restore', {
+      method: 'POST',
+      body: JSON.stringify({ refreshToken })
+    })
+  );
 }
 
 beforeEach(() => {
@@ -83,3 +97,81 @@ test('logout and rejected sessions expire both cookies with the same scope', asy
   checkCookies(await proxy(request('/profile')), [0, 0]);
   checkCookies(await proxy(request('/signin')), [0, 0]);
 });
+
+test('concurrent refreshes rotate once and never clear the winning cookies', async () => {
+  const { refreshToken } = await generateAndSaveTokens('1', 0);
+  const first = verify(refreshToken, secret) as JwtPayload;
+  const refresh = () => restore(request('/api/auth/restore', refreshToken));
+  const responses = await Promise.all([refresh(), refresh()]);
+  expect(responses.map((r) => r.status).sort()).toEqual([200, 409]);
+  const winner = responses.find((r) => r.ok)!;
+  const next = winner.cookies.get('refreshToken')!.value;
+  const rotated = verify(next, secret) as JwtPayload;
+  expect(rotated.familyId).toBe(first.familyId);
+  expect(rotated.jti).not.toBe(first.jti);
+  expect(responses.find((r) => !r.ok)!.headers.has('set-cookie')).toBe(false);
+  const late = await refreshBackend(refreshToken);
+  expect(late.status).toBe(409);
+  expect((await restore(request('/api/auth/restore', next))).status).toBe(200);
+});
+
+test('a store failure preserves the session while expiration ends it', async () => {
+  const { refreshToken } = await generateAndSaveTokens('1', 0);
+  const refresh = () => restore(request('/api/auth/restore', refreshToken));
+  jest
+    .spyOn(sessionStore, 'rotate')
+    .mockRejectedValueOnce(new Error('offline'));
+  const failed = await refresh();
+  expect(failed.status).toBe(503);
+  expect(failed.headers.has('set-cookie')).toBe(false);
+  expect((await refresh()).status).toBe(200);
+  jest.mocked(Date.now).mockReturnValue(now + 1209600000);
+  const expired = await refresh();
+  expect(expired.status).toBe(401);
+  checkCookies(expired, [0, 0]);
+  expect((await refreshBackend(refreshToken)).status).toBe(401);
+});
+
+test('logout during rotation closes only the original login', async () => {
+  const a = await generateAndSaveTokens('1', 0);
+  const b = await generateAndSaveTokens('1', 0);
+  const rotated = await restore(request('/api/auth/restore', a.refreshToken));
+  const current = rotated.cookies.get('refreshToken')!.value;
+  await logout(request('/api/auth/logout', a.refreshToken));
+  expect((await refreshBackend(current)).status).toBe(401);
+  expect((await refreshBackend(b.refreshToken)).status).toBe(200);
+});
+
+test('logout with an expired ancestor cannot revoke a renewed session', async () => {
+  const a = await generateAndSaveTokens('1', 0);
+  jest.mocked(Date.now).mockReturnValue(now + 60_000);
+  const rotated = await restore(request('/api/auth/restore', a.refreshToken));
+  const current = rotated.cookies.get('refreshToken')!.value;
+  jest.mocked(Date.now).mockReturnValue(now + 1209600000);
+  await logout(request('/api/auth/logout', a.refreshToken));
+  expect((await refreshBackend(current)).status).toBe(200);
+});
+
+test.each([409, 503])(
+  'Express refresh status %i preserves local cookies',
+  async (status) => {
+    jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(null, { status }));
+    const result = await restore(request('/api/auth/restore'));
+    expect(result.status).toBe(status);
+    expect(result.headers.has('set-cookie')).toBe(false);
+  }
+);
+
+test.each([409, 503])(
+  'Proxy keeps cookies on refresh status %i',
+  async (status) => {
+    jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(null, { status }));
+    const result = await proxy(request('/profile'));
+    expect(result.status).toBe(status);
+    expect(result.headers.has('set-cookie')).toBe(false);
+  }
+);

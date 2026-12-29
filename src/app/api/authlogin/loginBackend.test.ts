@@ -4,7 +4,7 @@ import bcrypt from 'bcrypt';
 import { sign, verify, type JwtPayload } from 'jsonwebtoken';
 import { NextRequest } from 'next/server';
 import { rotateSessionByIssuer } from '@app/api/_lib/expressSession';
-import { sessionDB } from '@app/api/_lib/tokenService';
+import { sessionStore } from '@app/api/_lib/sessionStore';
 import { findLocalLoginAccount } from '@libs/server/sessionVersion';
 import { readDeletionLoginChallenge } from '@libs/server/userDeletion';
 import { POST } from './route';
@@ -41,12 +41,12 @@ beforeEach(() => {
   };
   delete process.env.EXPRESS_BACKEND_URL;
   jest.spyOn(Date, 'now').mockReturnValue(now);
+  jest.spyOn(sessionStore, 'create');
 });
 
 afterEach(() => {
   jest.restoreAllMocks();
   jest.resetAllMocks();
-  sessionDB.clear();
   process.env = originalEnv;
 });
 
@@ -121,7 +121,7 @@ test('checks credentials once and issues a single app session without setting co
   expect(lookupAccount).toHaveBeenCalledTimes(1);
   expect(lookupAccount).toHaveBeenCalledWith(credentials.userId);
   expect(compare).toHaveBeenCalledTimes(1);
-  expect(sessionDB.size).toBe(1);
+  expect(sessionStore.create).toHaveBeenCalledTimes(1);
   expect(verify(session.accessToken, accessSecret)).toMatchObject({
     userId: '42',
     sessionVersion: 2,
@@ -134,7 +134,15 @@ test('checks credentials once and issues a single app session without setting co
     refreshIssuer: 'app',
     exp: now / 1000 + session.reEx
   });
-  expect(sessionDB.get(claims.familyId)).toBe(claims.jti);
+  expect(
+    await sessionStore.check({
+      userId: '42',
+      sessionVersion: 2,
+      familyId: claims.familyId,
+      jti: claims.jti!,
+      exp: claims.exp!
+    })
+  ).toBe('active');
 });
 
 test.each(['ACTIVE', 'PENDING', 'DELETED'])(
@@ -149,7 +157,7 @@ test.each(['ACTIVE', 'PENDING', 'DELETED'])(
     expect(unknown.status).toBe(401);
     expect(wrong.status).toBe(401);
     expect(await wrong.json()).toEqual(await unknown.json());
-    expect(sessionDB.size).toBe(0);
+    expect(sessionStore.create).not.toHaveBeenCalled();
   }
 );
 
@@ -158,7 +166,7 @@ test('reports a deleted account after a successful password check', async () => 
   const response = await login();
   expect(response.status).toBe(403);
   expect(await response.json()).toEqual({ code: 'ACCOUNT_DELETED' });
-  expect(sessionDB.size).toBe(0);
+  expect(sessionStore.create).not.toHaveBeenCalled();
 });
 
 test.each([false, true])(
@@ -189,7 +197,7 @@ test.each([false, true])(
       deletionRequestedAt: requestedAt
     });
     expect(compare).toHaveBeenCalledTimes(1);
-    expect(sessionDB.size).toBe(0);
+    expect(sessionStore.create).not.toHaveBeenCalled();
   }
 );
 
@@ -202,18 +210,29 @@ test('keeps backend error details private', async () => {
   expect(log).not.toHaveBeenCalled();
 });
 
+test('does not return tokens when saving the session fails', async () => {
+  mockLocalAccount();
+  jest.mocked(sessionStore.create).mockRejectedValueOnce(new Error('offline'));
+  const response = await login();
+  expect(response.status).toBe(503);
+  expect(await response.json()).toEqual({ code: 'UNAVAILABLE' });
+});
+
 test.each(['app', 'express'])(
   'rotates previously issued %s refresh cookies in the local family',
   async (issuer) => {
     const fetch = jest.spyOn(globalThis, 'fetch');
     const claims = {
-      familyId: 'local-family',
+      userId: '42',
+      sessionVersion: 2,
+      exp: now / 1000 + 100,
+      familyId: 'local-family-' + issuer,
       jti: 'previous-jti',
       refreshIssuer: issuer
     };
-    sessionDB.set(claims.familyId, claims.jti);
+    await sessionStore.create(claims);
 
-    const tokens = await rotateSessionByIssuer(
+    const result = await rotateSessionByIssuer(
       'previous-token',
       claims,
       42,
@@ -222,13 +241,26 @@ test.each(['app', 'express'])(
       'express'
     );
 
-    expect(fetch).not.toHaveBeenCalled();
-    expect(sessionDB.has(claims.familyId)).toBe(false);
-    expect(verify(tokens!.refreshToken, refreshSecret)).toMatchObject({
+    if (result.status !== 'rotated') throw new Error(result.status);
+    expect(await sessionStore.check(claims)).toBe('duplicate');
+    expect(verify(result.tokens.refreshToken, refreshSecret)).toMatchObject({
       userId: '42',
       sessionVersion: 2,
+      familyId: claims.familyId,
       refreshIssuer: 'app'
     });
+    await sessionStore.revoke(claims.familyId);
+    expect(
+      await rotateSessionByIssuer(
+        'previous-token',
+        claims,
+        42,
+        2,
+        loginOrigin,
+        'express'
+      )
+    ).toEqual({ status: 'revoked' });
+    expect(fetch).not.toHaveBeenCalled();
   }
 );
 
@@ -249,9 +281,14 @@ test('continues rotating an existing external refresh cookie with Express', asyn
     })
   );
 
-  const tokens = await rotateSessionByIssuer(
+  const result = await rotateSessionByIssuer(
     'previous-token',
-    { refreshIssuer: 'express' },
+    {
+      refreshIssuer: 'express',
+      familyId: 'external-family',
+      jti: 'old',
+      exp: now / 1000 + 100
+    },
     42,
     2,
     loginOrigin,
@@ -265,7 +302,8 @@ test('continues rotating an existing external refresh cookie with Express', asyn
       body: '{"refreshToken":"previous-token"}'
     })
   );
-  expect(verify(tokens!.refreshToken, refreshSecret)).toMatchObject({
+  if (result.status !== 'rotated') throw new Error(result.status);
+  expect(verify(result.tokens.refreshToken, refreshSecret)).toMatchObject({
     userId: '42',
     sessionVersion: 2,
     familyId: 'external-family',

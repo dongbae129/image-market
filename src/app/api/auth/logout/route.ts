@@ -1,7 +1,7 @@
 import { clearAuthCookies } from '@app/api/_lib/authCookies';
 import { NextRequest, NextResponse } from 'next/server';
 import { revokeRefreshFamily } from '@app/api/_lib/tokenService';
-import { verify, type JwtPayload } from 'jsonwebtoken';
+import { TokenExpiredError, verify, type JwtPayload } from 'jsonwebtoken';
 
 export async function POST(req: NextRequest) {
   const searchParams = req.nextUrl.searchParams;
@@ -10,11 +10,12 @@ export async function POST(req: NextRequest) {
 
   if (refreshToken) {
     try {
-      const claims = verify(refreshToken, process.env.REFRESH_TOKEN_SECRET, {
-        ignoreExpiration: true
-      }) as JwtPayload & { refreshIssuer?: string; familyId?: string };
+      const claims = verify(
+        refreshToken,
+        process.env.REFRESH_TOKEN_SECRET
+      ) as JwtPayload & { refreshIssuer?: string; familyId?: string };
       if (typeof claims.familyId === 'string')
-        revokeRefreshFamily(claims.familyId);
+        await revokeRefreshFamily(claims.familyId);
       if (claims.refreshIssuer !== 'app')
         await fetch(
           `${process.env.EXPRESS_BACKEND_URL}/api/authlogout?type=${typeQuery || ''}`,
@@ -25,10 +26,11 @@ export async function POST(req: NextRequest) {
           }
         );
     } catch (error) {
-      console.error(
-        'Session logout failed:',
-        (error as { code?: string })?.code
-      );
+      if (!(error instanceof TokenExpiredError))
+        console.error(
+          'Session logout failed:',
+          (error as { code?: string })?.code
+        );
     }
   }
 

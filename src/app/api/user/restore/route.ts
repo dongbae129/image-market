@@ -1,20 +1,29 @@
 import { rotateSessionByIssuer } from '@app/api/_lib/expressSession';
+import type { RotationResult } from '@app/api/_lib/tokenService';
 import { setAuthCookies } from '@app/api/_lib/authCookies';
 import { createAccessToken } from '@libs/server/auth';
-import { verify, JwtPayload } from 'jsonwebtoken';
+import { verify, TokenExpiredError } from 'jsonwebtoken';
 import { cookies } from 'next/headers';
 //   import { NextApiRequest, NextApiResponse } from 'next';
 import { NextRequest, NextResponse } from 'next/server';
 import client from '@libs/server/client';
 import {
   isCurrentSession,
-  type SessionClaims
+  type RefreshClaims
 } from '@libs/server/sessionVersion';
-type RefershTokenProps = {
-  userId: string;
-  familyId: string;
-  jti: string;
-};
+
+function rotationFailure(status: Exclude<RotationResult['status'], 'rotated'>) {
+  if (status === 'duplicate' || status === 'unavailable')
+    return NextResponse.json(
+      { ok: false, code: status },
+      { status: status === 'duplicate' ? 409 : 503 }
+    );
+  return NextResponse.json(
+    { ok: false, message: '다시 로그인해주세요.' },
+    { status: 401 }
+  );
+}
+
 export const GET = async (req: NextRequest) => {
   const cookieStore = await cookies();
   const token = cookieStore.get('refreshToken')?.value;
@@ -37,13 +46,7 @@ export const GET = async (req: NextRequest) => {
     const payload = verify(
       token,
       process.env.REFRESH_TOKEN_SECRET
-    ) as JwtPayload &
-      SessionClaims & {
-        userId?: string;
-        id?: number;
-        familyId?: string;
-        jti?: string;
-      };
+    ) as RefreshClaims;
     const userId = Number(payload.userId ?? payload.id);
     const account = Number.isSafeInteger(userId)
       ? await client.user.findUnique({
@@ -78,7 +81,7 @@ export const GET = async (req: NextRequest) => {
       payload.refreshIssuer !== undefined ||
       account.sessionVersion > 0
     ) {
-      const tokens = await rotateSessionByIssuer(
+      const result = await rotateSessionByIssuer(
         token,
         payload,
         userId,
@@ -86,11 +89,8 @@ export const GET = async (req: NextRequest) => {
         req.nextUrl.origin,
         'app'
       );
-      if (!tokens)
-        return NextResponse.json(
-          { ok: false, message: '다시 로그인해주세요.' },
-          { status: 401 }
-        );
+      if (result.status !== 'rotated') return rotationFailure(result.status);
+      const { tokens } = result;
       await setAuthCookies(tokens.accessToken, tokens.refreshToken);
       return NextResponse.json({ ok: true, accessToken: tokens.accessToken });
     }
@@ -98,7 +98,8 @@ export const GET = async (req: NextRequest) => {
       ok: true,
       accessToken: createAccessToken(String(userId), 0, account.sessionVersion)
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof TokenExpiredError) return rotationFailure('expired');
     return NextResponse.json(
       {
         ok: false,
@@ -132,7 +133,7 @@ export const POST = async (req: NextRequest) => {
     const decoded = verify(
       refreshToken,
       process.env.REFRESH_TOKEN_SECRET
-    ) as RefershTokenProps & SessionClaims;
+    ) as RefreshClaims;
     const userId = Number(decoded.userId);
     if (!Number.isSafeInteger(userId) || userId <= 0)
       return NextResponse.json(
@@ -166,7 +167,7 @@ export const POST = async (req: NextRequest) => {
         { ok: false, message: '다시 로그인해주세요.' },
         { status: 401 }
       );
-    const tokens = await rotateSessionByIssuer(
+    const result = await rotateSessionByIssuer(
       refreshToken,
       decoded,
       userId,
@@ -174,16 +175,14 @@ export const POST = async (req: NextRequest) => {
       req.nextUrl.origin,
       'app'
     );
-    if (!tokens)
-      return NextResponse.json(
-        { ok: false, message: '다시 로그인해주세요.' },
-        { status: 401 }
-      );
+    if (result.status !== 'rotated') return rotationFailure(result.status);
+    const { tokens } = result;
     return NextResponse.json({
       accessToken: tokens.accessToken,
       newRefreshToken: tokens.refreshToken
     });
   } catch (error) {
+    if (error instanceof TokenExpiredError) return rotationFailure('expired');
     console.error(
       'Session restore failed:',
       (error as { code?: string })?.code
@@ -197,8 +196,6 @@ export const POST = async (req: NextRequest) => {
       }
     );
   }
-
-  /* 15초 탭 유예기간주는 gracePeriod는 express가서 구현하기*/
 
   // let state: StateType = {};
   // verify(refreshToken, process.env.REFRESH_TOKEN_SECRET, (err, payload) => {

@@ -125,9 +125,19 @@ A1이 로그인 응답과 발급자 계약을 정하고 A2가 공통 쿠키 함�
 
 **담당 파일** — [토큰 서비스](../src/app/api/_lib/tokenService.ts), [발급자 분기](../src/app/api/_lib/expressSession.ts), [세션 버전](../src/libs/server/sessionVersion.ts).
 
-- 현재 Map은 `familyId → jti`만 보관한다. 회전 시 기존 항목을 지운 뒤 새 `familyId`와 `jti`를 생성한다. 재발급 요청이 같은 세션 계보에 속하는지 추적할 기준과 만료·폐기 동작을 문서화한다.
-- **제안**은 기기별 로그인 세션 식별자를 유지하고 회전마다 `jti`를 교체하는 방식이다. 비교와 교체는 한 번의 원자적 작업으로 처리한다. 중복 요청의 결과와 재사용 시 폐기 범위는 A4가 구별할 수 있어야 한다. 오래된 요청이 최신 상태를 덮어쓰는 상황을 테스트한다.
-- 생성·상태 확인·회전·폐기를 저장소 경계 안에 둔다. `expressSession.ts`에서 직접 `sessionDB.has`를 호출하는 의존성도 확인한다. Map으로 먼저 검증하고 A7에서 같은 테스트를 외부 저장소에 적용할 수 있게 한다.
+- 로그인할 때마다 새 `familyId`를 부여한다. 같은 기기에서 다시 로그인해도 별도 세션이다. 재발급하면 `familyId`와 계정·버전은 유지하고 `jti`를 교체한다. access는 15분, refresh는 발급 또는 정상 회전부터 14일이다. 저장소의 만료 시각은 refresh JWT의 `exp`와 같다.
+- [SessionStore](../src/app/api/_lib/sessionStore.ts)는 비동기 `create`·`check`·`rotate`·`revoke`를 제공한다. 호출부가 JWT 서명·용도, 계정 상태와 현재 버전을 검증한다. `check`는 읽기 전용이다. `rotate`는 저장된 계정·버전·만료·폐기 여부와 현재 `jti`를 한 번에 비교하고 교체한다. 서명을 먼저 완료한 뒤 교체에 성공한 요청에만 토큰을 반환한다. A7은 이 연산을 저장소에서 원자적으로 처리하고 [저장소 계약 테스트](../src/app/api/_lib/sessionStore.test.ts)를 재사용한다.
+- 로컬 세션 기록이 있는 기존 `express` 토큰도 같은 규칙으로 회전한다. 폐기 기록은 만료까지 유지해 외부로 다시 보내지 않는다. 만료된 기록은 새 세션을 만들 때 최대 분당 한 번 정리한다. Map은 한 프로세스에서만 공유하며 재시작하면 로컬 세션은 재로그인이 필요하다.
+
+| 회전 결과 | 처리 |
+|---|---|
+| `rotated` | 한 요청만 새 토큰을 받고 만료가 연장된다. |
+| `duplicate` | 해당 `jti`를 사용한 시점부터 15초 미만의 중복 요청은 409로 거절한다. 여러 차례 회전해도 각 중복 판정 시간은 연장되지 않는다. 최신 세션과 쿠키를 유지한다. |
+| `reused` | 아직 유효한 이전 토큰을 15초 이후에 다시 사용하면 그 로그인 세션만 폐기하고 401을 반환한다. 다른 로그인이나 계정 버전에는 영향이 없다. |
+| `expired`·`revoked`·`invalid`·`missing` | 만료·폐기·불일치·기록 없음은 재발급을 거절한다. 만료된 이전 토큰으로 최신 세션을 폐기할 수 없다. 외부 발급자는 로컬 기록이 없을 때만 기존 Express 경로를 사용한다. |
+| `unavailable` | 저장소 예외는 503으로 처리한다. 다른 저장소나 발급자로 전환하지 않고 쿠키를 유지한다. |
+
+15초는 기존 재발급 코드에서 제안한 탭 간 경합 기준이다. 이 시간에도 이전 토큰에 새 토큰을 돌려주지 않는다. 15초 이상 지연된 정상 요청도 재사용으로 처리될 수 있다. A4에서 실제 탭·Proxy 경합과 클라이언트의 로그인 이동 처리를 확인한다.
 
 **검증** — 첫 발급, 정상 회전, 동일 토큰 동시 요청, 이전 토큰 재사용, 만료, 폐기 후 재발급 거절, 다른 기기 세션 독립성을 확인한다. 만료와 저장소 오류를 구분한다.
 
@@ -274,3 +284,11 @@ node_modules/.bin/tsc.cmd -p tsconfig.build.json --noEmit --pretty false
 - `feat/a2-auth-cookies` · 기준 `d63c183`. 로그인·CSR·Proxy의 발급과 로그아웃·세션 거부·탈퇴의 삭제 옵션을 통일했다. 재발급 요청에서 서비스 기본 주소를 제거했다. [A2 지시서](#a2-쿠키-정책과-요청-주소)에 주소별 역할과 배포 권장안을 기록했다.
 - `NEXT_PUBLIC_API_URL=https://service.example.test`로 설정하고 `node_modules/.bin/jest.cmd --runInBand --silent authCookies.test authLogin.test loginBackend.test kakaoLogin.test signin.test logout.test axiosIntercepotr.test src/libs/server/auth.test` 실행. 9개 스위트 53개 통과. DB와 외부 HTTP를 대체해 Next 응답의 Set-Cookie, 짧은 JWT 수명, 만료 정보 오류, 인증 요청 경로와 일반 요청 재시도를 확인했다.
 - 배포용 TypeScript 검사와 `git diff --check` 통과. 변경 파일 ESLint 오류 0건, 기존 인터셉터의 로그인 이동(`window.location.href`) 경고 1건. 실제 도메인 간 브라우저 쿠키 전송·운영 DB·Express 연동은 배포 환경에서, 전체 빌드는 통합 QA에서 검증한다. 다음 작업은 A3다.
+
+### 2026-12-29 · A3 Map 기반 세션 회전 · 검토 대기
+
+- `feat/a3-session-store` · 기준 `c99bf6e`. [저장소](../src/app/api/_lib/sessionStore.ts)와 [토큰 발급](../src/app/api/_lib/tokenService.ts)을 분리하고 [발급자 분기](../src/app/api/_lib/expressSession.ts)의 직접 Map 접근을 제거했다. 회전·재사용·폐기 범위와 15초 판정 기준은 [A3 지시서](#a3-map-기반-세션-회전과-외부-저장소-준비)에 기록했다.
+- 로그인과 로그아웃은 저장소 작업 완료를 기다린다. 기존 재발급 성공 형식은 유지한다. 재발급 경로와 Proxy는 중복 409·저장소 장애 503에서 쿠키를 덮어쓰거나 지우지 않는다. 만료된 이전 토큰은 갱신된 세션에 영향을 주지 않는다.
+- `node_modules/.bin/jest.cmd --runInBand --silent sessionStore.test authCookies.test authLogin.test loginBackend.test kakaoLogin.test signin.test logout.test axiosIntercepotr.test src/libs/server/auth.test` 10개 스위트 68개 통과. 12개 동시 회전 중 1개 성공, 연속 회전 후 지연 요청, 재사용·만료·폐기·다른 기기 독립성, 저장소 장애와 복구를 확인했다. 배포용 TypeScript 검사, 변경 파일 ESLint, `git diff --check` 통과.
+- `npm.cmd test -- --runInBand --silent` 전체 41개 스위트 중 35개 통과, 테스트 226개 통과·14개 실패. 실패한 `productDetail.test.tsx`, `BoardDetail.test.tsx`, `uploadImage.test.tsx`, `Boards.test.tsx`, `timeForToday.test.ts`, `src/app/api/test.ts`를 기준 커밋에서 별도 실행해 동일한 6개 스위트·14개 실패를 재현했다. 마지막 파일에는 테스트가 없다. A3에서 해당 파일은 변경하지 않았다.
+- 다음은 A4다. HTTP 중계·서버 키 적용, `session-state`의 저장소 조회, 409·503 이후 클라이언트 로그인 이동과 Proxy 화면 처리는 남아 있다. 실제 브라우저 다중 탭·운영 DB·Express는 해당 환경에서, 외부 저장소와 복수 인스턴스는 A7에서, 전체 빌드는 통합 QA에서 확인한다.

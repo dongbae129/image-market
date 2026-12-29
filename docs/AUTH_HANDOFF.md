@@ -114,9 +114,10 @@ A1이 로그인 응답과 발급자 계약을 정하고 A2가 공통 쿠키 함�
 
 **담당 파일** — [쿠키 함수](../src/app/api/_lib/authCookies.ts), [Proxy](../src/proxy.ts), [인터셉터](../src/libs/client/axiosIntercepotr.ts), `src/app/api/auth/{login,restore,logout}/route.ts`.
 
-- 일반 로그인은 백엔드의 `acEx/reEx`, 공통 함수는 15분·14일, Proxy는 만료 기간을 생략한다. 쿠키 생성과 삭제에 공통 옵션을 적용한다. HttpOnly, 운영 Secure, SameSite, 경로, 만료를 확인하고 발급된 JWT보다 쿠키가 길게 유지되지 않도록 한다. 탈퇴 결정용 쿠키는 별도 목적과 수명을 유지한다.
-- 현재 인터셉터의 `/api/auth/restore`는 `privateApi.defaults.baseURL`을 따라간다. 서비스 API 주소를 바꿔도 재발급은 Next BFF에 도착하도록 구분한다. 인증 요청 자체가 다시 인증 인터셉터에 들어가지 않게 한다.
-- 브라우저 접근 주소와 내부 백엔드 주소의 관계를 기록한다. **권장안**은 같은 공개 호스트에서 경로별로 Next BFF와 서비스 백엔드를 라우팅하는 방식이다. 별도 호스트라면 쿠키 전송 범위, 자격증명 허용 출처, SSR 전달, 상태 변경 요청의 출처 검증을 함께 점검한다. `withCredentials` 설정만으로 호스트 전용 쿠키가 공유되지는 않는다.
+- 로그인·CSR 갱신·Proxy 갱신은 두 JWT의 `exp`를 각각 읽어 절대 시각 `Expires`를 설정한다. 일반 로그인에서는 백엔드가 준 `acEx/reEx`(초)도 상한으로 적용한다. 만료 정보는 쿠키 수명 계산에만 사용한다. 두 토큰 모두 유효한 미래 만료 시각이 있어야 기록한다.
+- 발급과 삭제 모두 호스트 전용(Domain 생략), HttpOnly, 운영 Secure, SameSite=Lax, Path=/를 적용한다. 삭제 시 빈 값과 과거 만료 시각, Max-Age=0을 보낸다. 탈퇴 결정은 별도 `accountDecisionToken`과 10분 수명을 유지한다.
+- 브라우저의 로그인·재발급·로그아웃은 기본 Axios로 현재 출처의 `/api/auth/*`를 호출한다. 일반 인증 서비스 요청과 재시도는 `privateApi`의 `NEXT_PUBLIC_API_URL`(미설정 시 현재 출처)을 따른다. 서버 전용 `EXPRESS_BACKEND_URL`은 로그인 BFF의 HTTP 중계 대상이다. 현재 Proxy는 같은 출처의 `/api/user/restore`를 호출하며 재발급·로그아웃의 서버 간 계약 전환은 A4·A5에서 진행한다.
+- **권장안**은 같은 공개 호스트에서 경로별로 Next BFF와 서비스 백엔드를 라우팅하는 방식이다. 별도 호스트에서는 `withCredentials`만으로 호스트 전용 쿠키가 공유되지 않는다. 쿠키 전송 범위, 자격증명을 허용할 정확한 CORS 출처, SSR의 신뢰 대상에 대한 명시적 토큰 전달, 상태 변경 요청의 Origin 검증을 함께 점검한다. 최종 배포 구조는 A8에서 결정한다.
 
 **검증** — 로그인, CSR 갱신, Proxy 갱신, 로그아웃의 실제 응답 쿠키 속성을 비교한다. 프론트와 서비스의 주소를 다르게 둔 테스트에서도 로그인·재발급·로그아웃은 Next로, 일반 요청은 서비스로 향해야 한다.
 
@@ -267,3 +268,9 @@ node_modules/.bin/tsc.cmd -p tsconfig.build.json --noEmit --pretty false
 - `node_modules/.bin/jest.cmd --runInBand --silent authLogin.test loginBackend.test kakaoLogin.test signin.test logout.test axiosIntercepotr.test src/libs/server/auth.test` 8개 스위트 49개 통과. `next typegen`, 배포용 TypeScript 검사, 변경 서버 파일 ESLint, `git diff --check` 통과.
 - 로컬 HTTP 서버에 두 핸들러를 연결하고 계정 조회와 쿠키 저장소를 테스트용으로 대체했다. 키 없는 직접 호출은 조회 없이 403, BFF를 통한 성공·비밀번호 오류·탈퇴 대기·탈퇴 완료는 요청당 조회 1회와 각각 200·401·423·403을 확인했다.
 - 실계정·운영 DB·별도 Express 연동은 해당 환경에서 확인할 항목이다. 전체 빌드는 통합 QA에서 진행한다. 다음 작업은 A2(쿠키·요청 주소) 또는 A3(세션 발급·회전)다.
+
+### 2026-12-27 · A2 쿠키 정책과 요청 주소 · 검토 대기
+
+- `feat/a2-auth-cookies` · 기준 `d63c183`. 로그인·CSR·Proxy의 발급과 로그아웃·세션 거부·탈퇴의 삭제 옵션을 통일했다. 재발급 요청에서 서비스 기본 주소를 제거했다. [A2 지시서](#a2-쿠키-정책과-요청-주소)에 주소별 역할과 배포 권장안을 기록했다.
+- `NEXT_PUBLIC_API_URL=https://service.example.test`로 설정하고 `node_modules/.bin/jest.cmd --runInBand --silent authCookies.test authLogin.test loginBackend.test kakaoLogin.test signin.test logout.test axiosIntercepotr.test src/libs/server/auth.test` 실행. 9개 스위트 53개 통과. DB와 외부 HTTP를 대체해 Next 응답의 Set-Cookie, 짧은 JWT 수명, 만료 정보 오류, 인증 요청 경로와 일반 요청 재시도를 확인했다.
+- 배포용 TypeScript 검사와 `git diff --check` 통과. 변경 파일 ESLint 오류 0건, 기존 인터셉터의 로그인 이동(`window.location.href`) 경고 1건. 실제 도메인 간 브라우저 쿠키 전송·운영 DB·Express 연동은 배포 환경에서, 전체 빌드는 통합 QA에서 검증한다. 다음 작업은 A3다.

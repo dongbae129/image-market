@@ -1,18 +1,17 @@
 /** @jest-environment node */
 
-import { cookies } from 'next/headers';
+import { sign } from 'jsonwebtoken';
 import { NextRequest } from 'next/server';
 import { POST } from './route';
 
-jest.mock('next/headers', () => ({ cookies: jest.fn() }));
+const now = Date.parse('2026-12-01T00:00:00Z');
 
 const loginOrigin = 'http://localhost:3100';
 const credentials = { userId: 'test-account', password: 'test-password' };
-const cookieStore = { set: jest.fn() };
 const originalEnv = process.env;
 const session = {
-  accessToken: 'backend-access',
-  refreshToken: 'backend-refresh',
+  accessToken: sign({ exp: now / 1000 + 300 }, 'access'),
+  refreshToken: sign({ exp: now / 1000 + 1111 }, 'refresh'),
   acEx: 120,
   reEx: 1200
 };
@@ -23,11 +22,7 @@ beforeEach(() => {
     EXPRESS_BACKEND_URL: loginOrigin,
     AUTH_BFF_SECRET: 'test-bff-secret'
   };
-  jest
-    .mocked(cookies)
-    .mockResolvedValue(
-      cookieStore as unknown as Awaited<ReturnType<typeof cookies>>
-    );
+  jest.spyOn(Date, 'now').mockReturnValue(now);
 });
 
 afterEach(() => {
@@ -83,18 +78,22 @@ test.each([loginOrigin, 'https://backend.example.test'])(
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ success: true });
     expect(response.cookies.get('unexpected')).toBeUndefined();
-    expect(cookieStore.set.mock.calls).toEqual([
-      [
-        'accessToken',
-        session.accessToken,
-        expect.objectContaining({ httpOnly: true, maxAge: 120 })
-      ],
-      [
-        'refreshToken',
-        session.refreshToken,
-        expect.objectContaining({ httpOnly: true, maxAge: 1200 })
-      ]
-    ]);
+    const headers = response.headers.getSetCookie();
+    expect(headers).toHaveLength(2);
+    for (const [index, name] of (
+      ['accessToken', 'refreshToken'] as const
+    ).entries()) {
+      const header = headers.find((value) => value.startsWith(name + '='));
+      expect(header).toContain(name + '=' + session[name]);
+      expect(header).toContain('Path=/');
+      expect(header).toContain('SameSite=lax');
+      expect(header).toContain('HttpOnly');
+      expect(header).not.toContain('Secure');
+      expect(header).not.toContain('Domain=');
+      expect(header).toContain(
+        'Expires=' + new Date(now + [120, 1111][index] * 1000).toUTCString()
+      );
+    }
   }
 );
 
@@ -102,9 +101,10 @@ test.each(['{', 'null', '{"userId":"sample","password":3}'])(
   'rejects invalid input %s before sending credentials',
   async (body) => {
     const fetch = jest.spyOn(globalThis, 'fetch');
-    expect((await login(body)).status).toBe(400);
+    const response = await login(body);
+    expect(response.status).toBe(400);
     expect(fetch).not.toHaveBeenCalled();
-    expect(cookieStore.set).not.toHaveBeenCalled();
+    expect(response.cookies.getAll()).toHaveLength(0);
   }
 );
 
@@ -113,9 +113,10 @@ test.each(['EXPRESS_BACKEND_URL', 'AUTH_BFF_SECRET'])(
   async (key) => {
     delete process.env[key];
     const fetch = jest.spyOn(globalThis, 'fetch');
-    expect((await login()).status).toBe(503);
+    const response = await login();
+    expect(response.status).toBe(503);
     expect(fetch).not.toHaveBeenCalled();
-    expect(cookieStore.set).not.toHaveBeenCalled();
+    expect(response.cookies.getAll()).toHaveLength(0);
   }
 );
 
@@ -133,7 +134,7 @@ test.each([
     const response = await login();
     expect(response.status).toBe(status);
     expect(await response.text()).not.toContain(credentials.password);
-    expect(cookieStore.set).not.toHaveBeenCalled();
+    expect(response.cookies.getAll()).toHaveLength(0);
   }
 );
 
@@ -174,12 +175,23 @@ test.each([false, true])(
     expect(response.cookies.get('accessToken')?.value).toBe('');
     expect(response.cookies.get('refreshToken')?.value).toBe('');
     expect(response.cookies.get('unexpected')).toBeUndefined();
-    expect(cookieStore.set).not.toHaveBeenCalled();
+    expect(response.cookies.getAll()).toHaveLength(3);
   }
 );
 
 test.each([
   { failure: 'network', response: null },
+  {
+    failure: 'missing exp',
+    response: Response.json({ ...session, refreshToken: sign({}, 'test') })
+  },
+  {
+    failure: 'expired JWT',
+    response: Response.json({
+      ...session,
+      refreshToken: sign({ exp: now / 1000 }, 'test')
+    })
+  },
   {
     failure: 'service unavailable',
     response: Response.json(session, { status: 503 })
@@ -217,7 +229,6 @@ test.each([
       message: '로그인 서비스를 이용할 수 없습니다. 잠시 후 다시 시도해 주세요.'
     });
     expect(response.cookies.getAll()).toHaveLength(0);
-    expect(cookieStore.set).not.toHaveBeenCalled();
     expect(log).not.toHaveBeenCalled();
   }
 );

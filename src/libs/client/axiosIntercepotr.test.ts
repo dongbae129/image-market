@@ -6,6 +6,7 @@ import { privateApi, type SessionRequestConfig } from './axiosIntercepotr';
 const backgroundRequest: SessionRequestConfig = {
   redirectOnAuthFailure: false
 };
+const originalBase = privateApi.defaults.baseURL;
 const originalAdapter = privateApi.defaults.adapter;
 
 const unauthorized = (config: InternalAxiosRequestConfig) =>
@@ -24,6 +25,7 @@ const unauthorized = (config: InternalAxiosRequestConfig) =>
   );
 
 afterEach(() => {
+  privateApi.defaults.baseURL = originalBase;
   privateApi.defaults.adapter = originalAdapter;
   jest.restoreAllMocks();
 });
@@ -48,8 +50,11 @@ test('releases both requests when one shared session refresh fails', async () =>
 });
 
 test('replays both requests after a single successful refresh', async () => {
+  privateApi.defaults.baseURL = 'https://service.example.test';
+  const targets: string[] = [];
   let refreshed = false;
   privateApi.defaults.adapter = async (config) => {
+    targets.push(privateApi.getUri(config));
     if (!refreshed) throw unauthorized(config);
     return {
       status: 200,
@@ -70,6 +75,13 @@ test('replays both requests after a single successful refresh', async () => {
   ]);
 
   expect(refresh).toHaveBeenCalledTimes(1);
+  expect(refresh).toHaveBeenCalledWith('/api/auth/restore', {});
+  expect(targets).toEqual([
+    'https://service.example.test/api/user',
+    'https://service.example.test/api/product/17/download',
+    'https://service.example.test/api/user',
+    'https://service.example.test/api/product/17/download'
+  ]);
   expect(responses.map(({ data }) => data)).toEqual([
     '/api/user',
     '/api/product/17/download'

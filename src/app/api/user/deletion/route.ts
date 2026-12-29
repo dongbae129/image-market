@@ -161,8 +161,6 @@ export async function POST(request: NextRequest) {
     ok: true,
     deletionScheduledAt: scheduledAt
   });
-  await clearAuthCookies();
-  response.cookies.delete('accessToken');
-  response.cookies.delete('refreshToken');
+  clearAuthCookies(response);
   return response;
 }

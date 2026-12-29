@@ -40,14 +40,7 @@ privateApi.interceptors.response.use(
 
     try {
       refreshRequest ??= axios
-        .post(
-          '/api/auth/restore',
-          {},
-          {
-            baseURL: privateApi.defaults.baseURL,
-            withCredentials: true
-          }
-        )
+        .post('/api/auth/restore', {})
         .then(() => {
           lastRefreshTime = Date.now();
         })

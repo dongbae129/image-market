@@ -1,38 +1,52 @@
-// src/lib/auth-cookies.ts
+import { decode } from 'jsonwebtoken';
 import { cookies } from 'next/headers';
+import type { NextResponse } from 'next/server';
 
-export type AuthCookieLifetimes = { access: number; refresh: number };
+type CookieStore = Pick<NextResponse['cookies'], 'set'>;
+type AuthCookieLifetimes = { access: number; refresh: number };
 
-export async function setAuthCookies(
-  accessToken: string,
-  refreshToken: string,
-  expiresIn: AuthCookieLifetimes = {
-    access: 60 * 15,
-    refresh: 60 * 60 * 24 * 14
-  }
-) {
-  const cookieStore = await cookies();
-
-  const cookieOptions = {
+export function cookieOptions() {
+  return {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax' as const,
     path: '/'
   };
-
-  cookieStore.set('accessToken', accessToken, {
-    ...cookieOptions,
-    maxAge: expiresIn.access
-  });
-  cookieStore.set('refreshToken', refreshToken, {
-    ...cookieOptions,
-    maxAge: expiresIn.refresh
-  });
 }
 
-// 로그아웃, 탈취 시 쿠키 삭제 유틸
-export async function clearAuthCookies() {
-  const cookieStore = await cookies();
-  cookieStore.delete('accessToken');
-  cookieStore.delete('refreshToken');
+// Only bound cookie lifetime here. Authentication stays with the backend.
+function expiration(token: string, now: number, lifetime?: number) {
+  const payload = decode(token);
+  const exp = typeof payload === 'object' ? payload?.exp : undefined;
+  if (!exp || !Number.isSafeInteger(exp) || exp <= now || exp > 8640000000000)
+    throw new Error('Invalid session expiration');
+  return new Date(Math.min(exp, lifetime ? now + lifetime : exp) * 1000);
+}
+
+export function writeAuthCookies(
+  store: CookieStore,
+  accessToken: string,
+  refreshToken: string,
+  lifetimes?: AuthCookieLifetimes
+) {
+  const now = Math.floor(Date.now() / 1000);
+  const access = expiration(accessToken, now, lifetimes?.access);
+  const refresh = expiration(refreshToken, now, lifetimes?.refresh);
+  const options = cookieOptions();
+  store.set('accessToken', accessToken, { ...options, expires: access });
+  store.set('refreshToken', refreshToken, { ...options, expires: refresh });
+}
+
+export async function setAuthCookies(
+  accessToken: string,
+  refreshToken: string
+) {
+  writeAuthCookies(await cookies(), accessToken, refreshToken);
+}
+
+export function clearAuthCookies<T extends NextResponse>(response: T) {
+  const options = { ...cookieOptions(), expires: new Date(0), maxAge: 0 };
+  response.cookies.set('accessToken', '', options);
+  response.cookies.set('refreshToken', '', options);
+  return response;
 }

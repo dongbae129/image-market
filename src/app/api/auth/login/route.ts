@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { setAuthCookies } from '@app/api/_lib/authCookies';
+import { writeAuthCookies } from '@app/api/_lib/authCookies';
 import { setDeletionDecisionCookie } from '@app/api/_lib/deletionDecisionCookie';
 import {
   loginCredentials,
@@ -48,11 +48,17 @@ export async function POST(request: Request) {
 
     if (response.status === 200) {
       const session = loginSession.parse(data);
-      await setAuthCookies(session.accessToken, session.refreshToken, {
-        access: session.acEx,
-        refresh: session.reEx
-      });
-      return NextResponse.json({ success: true });
+      const result = NextResponse.json({ success: true });
+      writeAuthCookies(
+        result.cookies,
+        session.accessToken,
+        session.refreshToken,
+        {
+          access: session.acEx,
+          refresh: session.reEx
+        }
+      );
+      return result;
     }
 
     if (response.status === 423) {

@@ -1,4 +1,4 @@
-import { cookies } from 'next/headers';
+import { clearAuthCookies } from '@app/api/_lib/authCookies';
 import { NextRequest, NextResponse } from 'next/server';
 import { revokeRefreshFamily } from '@app/api/_lib/tokenService';
 import { verify, type JwtPayload } from 'jsonwebtoken';
@@ -6,8 +6,7 @@ import { verify, type JwtPayload } from 'jsonwebtoken';
 export async function POST(req: NextRequest) {
   const searchParams = req.nextUrl.searchParams;
   const typeQuery = searchParams.get('type');
-  const cookieStore = await cookies();
-  const refreshToken = cookieStore.get('refreshToken')?.value;
+  const refreshToken = req.cookies.get('refreshToken')?.value;
 
   if (refreshToken) {
     try {
@@ -33,9 +32,9 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  cookieStore.delete('accessToken');
-  cookieStore.delete('refreshToken');
-  return NextResponse.json({
-    success: true
-  });
+  return clearAuthCookies(
+    NextResponse.json({
+      success: true
+    })
+  );
 }

@@ -135,8 +135,6 @@ export async function POST(request: NextRequest) {
     ok: true,
     message: '계정 탈퇴를 최종 처리했습니다.'
   });
-  await clearAuthCookies();
-  response.cookies.delete('accessToken');
-  response.cookies.delete('refreshToken');
+  clearAuthCookies(response);
   return clearDeletionDecisionCookie(response);
 }

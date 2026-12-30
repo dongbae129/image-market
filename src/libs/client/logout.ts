@@ -2,14 +2,14 @@
 import { useQueryClient } from '@tanstack/react-query';
 
 import { useRouter } from 'next/navigation';
-import axios from 'axios';
+import { requestLogout } from './axiosIntercepotr';
 
 const useLogout = () => {
   const router = useRouter();
   const queryClient = useQueryClient();
   const logout = async () => {
     try {
-      const { data } = await axios.post('/api/auth/logout?type=local');
+      const { data } = await requestLogout();
       if (data.success) {
         await queryClient.cancelQueries({
           queryKey: ['userInfo'],

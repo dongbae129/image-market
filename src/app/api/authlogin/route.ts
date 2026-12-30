@@ -1,6 +1,5 @@
-import { timingSafeEqual } from 'node:crypto';
 import bcrypt from 'bcrypt';
-import { NextResponse } from 'next/server';
+import { authReply as reply, requireBff } from '@app/api/_lib/authBackend';
 import { loginCredentials } from '@app/api/_lib/loginContract';
 import {
   ACCESS_TOKEN_SECONDS,
@@ -10,25 +9,9 @@ import {
 import { findLocalLoginAccount } from '@libs/server/sessionVersion';
 import { createDeletionLoginChallenge } from '@libs/server/userDeletion';
 
-function reply(data: object, status: number) {
-  return NextResponse.json(data, {
-    status,
-    headers: { 'Cache-Control': 'no-store' }
-  });
-}
-
 export async function POST(request: Request) {
-  const secret = process.env.AUTH_BFF_SECRET;
-  if (!secret) return reply({ code: 'UNAVAILABLE' }, 503);
-
-  const expected = Buffer.from(`Bearer ${secret}`);
-  const provided = Buffer.from(request.headers.get('authorization') ?? '');
-  if (
-    provided.length !== expected.length ||
-    !timingSafeEqual(provided, expected)
-  ) {
-    return reply({ code: 'BFF_REQUIRED' }, 403);
-  }
+  const denied = requireBff(request);
+  if (denied) return denied;
 
   const input = loginCredentials.safeParse(
     await request.json().catch(() => null)

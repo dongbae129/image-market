@@ -1,4 +1,5 @@
 import { sign, verify, type JwtPayload } from 'jsonwebtoken';
+import { postAuthBackend } from './authBackend';
 import type { RefreshClaims, SessionClaims } from '@libs/server/sessionVersion';
 import {
   rotateRefreshSession,
@@ -73,14 +74,13 @@ async function refreshThroughExpress(
   try {
     const url = new URL('/api/user/restore', process.env.EXPRESS_BACKEND_URL);
     if (url.origin === currentOrigin) return { status: 'invalid' };
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken })
+    const response = await postAuthBackend('/api/user/restore', {
+      refreshToken
     });
     if (response.status === 409) return { status: 'duplicate' };
-    if (response.status >= 500) return { status: 'unavailable' };
-    if (!response.ok) return { status: 'invalid' };
+    if (response.status === 401 || response.status === 423)
+      return { status: 'invalid' };
+    if (response.status !== 200) return { status: 'unavailable' };
     const data = await response.json();
     const tokens = bindExpressTokens(
       { accessToken: data.accessToken, refreshToken: data.newRefreshToken },

@@ -1,78 +1,29 @@
-import { clearAuthCookies, writeAuthCookies } from '@app/api/_lib/authCookies';
-import { NextRequest, NextResponse } from 'next/server';
-import { verify } from 'jsonwebtoken';
-import client from '@libs/server/client';
-import { rotateSessionByIssuer } from '@app/api/_lib/expressSession';
-import {
-  isCurrentSession,
-  type RefreshClaims
-} from '@libs/server/sessionVersion';
+import { authReply } from '@app/api/_lib/authBackend';
+import { writeAuthCookies } from '@app/api/_lib/authCookies';
+import { restoreSession } from '@app/api/_lib/restoreSession';
+import type { NextRequest } from 'next/server';
+
+function unavailable() {
+  return authReply({ success: false, code: 'unavailable' }, 503);
+}
 
 export async function POST(request: NextRequest) {
   const refreshToken = request.cookies.get('refreshToken')?.value;
-  if (!refreshToken)
-    return NextResponse.json({ error: '토큰이 없습니다.' }, { status: 401 });
+  if (!refreshToken) return authReply({ success: false }, 401);
 
   try {
-    const decoded = verify(
-      refreshToken,
-      process.env.REFRESH_TOKEN_SECRET
-    ) as RefreshClaims;
-    const id = Number(decoded.userId ?? decoded.id);
-    const user =
-      Number.isSafeInteger(id) && id > 0
-        ? await client.user.findUnique({
-            where: { id },
-            select: {
-              delete: true,
-              deletionStatus: true,
-              deletedAt: true,
-              sessionVersion: true
-            }
-          })
-        : null;
-    if (
-      !user ||
-      user.delete ||
-      user.deletionStatus !== 'ACTIVE' ||
-      user.deletedAt
-    ) {
-      return clearAuthCookies(
-        NextResponse.json(
-          { error: '계정이 탈퇴 신청 또는 완료 상태입니다.' },
-          { status: 423 }
-        )
-      );
-    }
-    if (!isCurrentSession(decoded, user.sessionVersion))
-      throw new Error('Session version is no longer current');
+    const result = await restoreSession(refreshToken);
+    // A delayed rejection must never expire cookies installed by another tab.
+    if (result.status === 409)
+      return authReply({ success: false, code: 'duplicate' }, 409);
+    if (result.status === 503) return unavailable();
+    if (result.status !== 200)
+      return authReply({ success: false }, result.status);
 
-    const result = await rotateSessionByIssuer(
-      refreshToken,
-      decoded,
-      id,
-      user.sessionVersion,
-      request.nextUrl.origin,
-      'express'
-    );
-    if (result.status === 'duplicate' || result.status === 'unavailable')
-      return NextResponse.json(
-        { success: false, code: result.status },
-        { status: result.status === 'duplicate' ? 409 : 503 }
-      );
-    if (result.status !== 'rotated')
-      throw new Error('Refresh session is invalid');
-
-    const { tokens } = result;
-    const response = NextResponse.json({ success: true });
-    writeAuthCookies(response.cookies, tokens.accessToken, tokens.refreshToken);
+    const response = authReply({ success: true }, 200);
+    writeAuthCookies(response.cookies, result.accessToken, result.refreshToken);
     return response;
   } catch {
-    return clearAuthCookies(
-      NextResponse.json(
-        { error: '유효하지 않은 재발급 토큰입니다.' },
-        { status: 401 }
-      )
-    );
+    return unavailable();
   }
 }

@@ -27,7 +27,11 @@ test.each([true, false])(
       )
     });
     await act(() => result.current());
-    expect(post).toHaveBeenCalledWith('/api/auth/logout?type=local');
+    expect(post).toHaveBeenCalledWith(
+      '/api/auth/logout?type=local',
+      undefined,
+      { timeout: 15_000 }
+    );
     expect(client.getQueryData(['userInfo'])).toEqual(success ? null : account);
     expect(mockRefresh).toHaveBeenCalledTimes(success ? 1 : 0);
   }

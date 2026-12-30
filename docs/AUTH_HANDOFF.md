@@ -20,7 +20,7 @@
 - **코드 탐색** — 지시서의 담당 파일에서 시작해 호출부와 직접 의존하는 코드, 관련 테스트를 추적한다. 검색 결과는 파일명과 필요한 줄 위주로 확인한다. 원인이나 영향 범위가 불분명할 때만 탐색을 넓힌다.
 - **구현** — 한 세션에서는 지정된 ID에 집중한다. 확정된 설계를 따르고, 실제 코드와 충돌하거나 사용자 결정이 필요한 부분만 설명한다. 무관한 리팩터링과 일괄 포맷 변경은 피한다.
 - **검증** — 관련 테스트와 `node_modules/.bin/tsc.cmd -p tsconfig.build.json --noEmit --pretty false`를 실행한다. 권한·오류 처리·동시성 등 담당 작업의 필수 검증은 유지한다. 실패하면 해당 사례와 관련 로그부터 확인한다. 전체 빌드와 통합 테스트는 QA 단계 또는 변경 영향상 필요할 때 실행한다.
-- **기록과 보고** — 진행 상황은 중요한 발견과 결정 위주로 짧게 알린다. 작업 이력에는 이번 변경과 검증 결과만 요약한다. 최종 답변은 [작업 종료 절차](#작업-종료-절차)에 따라 핵심 결과와 사용자 판단이 필요한 사항을 중심으로 작성한다. 전체 코드나 로그는 요청이 있을 때만 첨부한다.
+- **기록과 보고** — 진행 상황과 작업 이력은 간결하게 작성한다. 최종 답변에서는 핵심 결과와 사용자 판단이 필요한 사항을 먼저 정리하고, [작업 종료 절차](#작업-종료-절차)에 따라 마지막에 기존 코드와 변경한 코드를 자세히 비교한다. 전체 코드나 로그는 요청이 있을 때만 첨부한다.
 
 ### 작업별 브랜치
 
@@ -63,7 +63,7 @@
 로그아웃      브라우저 → Next BFF POST /api/auth/logout → HTTP POST /api/authlogout → 쿠키·개인 캐시 정리
 ```
 
-위 흐름은 목표 계약이다. A1에서 일반 로그인에 적용했다. 현재 재발급·로그아웃은 발급자에 따라 로컬 함수 또는 외부 HTTP 호출을 사용하며 A4·A5에서 각각 위 흐름으로 전환한다.
+일반 로그인과 재발급은 위 흐름을 사용한다. 로그아웃은 아직 발급자에 따라 로컬 함수 또는 외부 HTTP 호출을 사용하며 A5에서 전환한다.
 
 ### 로그인·재발급·로그아웃의 서버 간 인증
 
@@ -116,7 +116,7 @@ A1이 로그인 응답과 발급자 계약을 정하고 A2가 공통 쿠키 함�
 
 - 로그인·CSR 갱신·Proxy 갱신은 두 JWT의 `exp`를 각각 읽어 절대 시각 `Expires`를 설정한다. 일반 로그인에서는 백엔드가 준 `acEx/reEx`(초)도 상한으로 적용한다. 만료 정보는 쿠키 수명 계산에만 사용한다. 두 토큰 모두 유효한 미래 만료 시각이 있어야 기록한다.
 - 발급과 삭제 모두 호스트 전용(Domain 생략), HttpOnly, 운영 Secure, SameSite=Lax, Path=/를 적용한다. 삭제 시 빈 값과 과거 만료 시각, Max-Age=0을 보낸다. 탈퇴 결정은 별도 `accountDecisionToken`과 10분 수명을 유지한다.
-- 브라우저의 로그인·재발급·로그아웃은 기본 Axios로 현재 출처의 `/api/auth/*`를 호출한다. 일반 인증 서비스 요청과 재시도는 `privateApi`의 `NEXT_PUBLIC_API_URL`(미설정 시 현재 출처)을 따른다. 서버 전용 `EXPRESS_BACKEND_URL`은 로그인 BFF의 HTTP 중계 대상이다. 현재 Proxy는 같은 출처의 `/api/user/restore`를 호출하며 재발급·로그아웃의 서버 간 계약 전환은 A4·A5에서 진행한다.
+- 브라우저의 로그인·재발급·로그아웃은 기본 Axios로 현재 출처의 `/api/auth/*`를 호출한다. 일반 인증 서비스 요청과 재시도는 `privateApi`의 `NEXT_PUBLIC_API_URL`(미설정 시 현재 출처)을 따른다. 서버 전용 `EXPRESS_BACKEND_URL`은 로그인·재발급 BFF와 Proxy의 재발급·세션 상태 조회 대상이다. 로그아웃의 서버 간 계약은 A5에서 전환한다.
 - **권장안**은 같은 공개 호스트에서 경로별로 Next BFF와 서비스 백엔드를 라우팅하는 방식이다. 별도 호스트에서는 `withCredentials`만으로 호스트 전용 쿠키가 공유되지 않는다. 쿠키 전송 범위, 자격증명을 허용할 정확한 CORS 출처, SSR의 신뢰 대상에 대한 명시적 토큰 전달, 상태 변경 요청의 Origin 검증을 함께 점검한다. 최종 배포 구조는 A8에서 결정한다.
 
 **검증** — 로그인, CSR 갱신, Proxy 갱신, 로그아웃의 실제 응답 쿠키 속성을 비교한다. 프론트와 서비스의 주소를 다르게 둔 테스트에서도 로그인·재발급·로그아웃은 Next로, 일반 요청은 서비스로 향해야 한다.
@@ -146,19 +146,19 @@ A1이 로그인 응답과 발급자 계약을 정하고 A2가 공통 쿠키 함�
 **담당 파일** — [재발급 BFF](../src/app/api/auth/restore/route.ts), [백엔드 재발급](../src/app/api/user/restore/route.ts), [세션 상태](../src/app/api/auth/session-state/route.ts), [Proxy](../src/proxy.ts), [인터셉터](../src/libs/client/axiosIntercepotr.ts).
 
 - **재발급 BFF는 HTTP 중계와 쿠키 처리만 맡는다.** `POST /api/auth/restore`에서 `refreshToken`을 읽고 `AUTH_BFF_SECRET` 인증 헤더와 함께 `POST /api/user/restore`로 보낸다. 백엔드가 서버 키, 사용자 세션, 계정 상태·버전을 검증하고 A3 규칙으로 회전한다. BFF는 성공 시 백엔드가 발급한 토큰으로 쿠키를 갱신한다.
-- A1의 서버 인증 헤더 생성과 백엔드 키 검증을 공통 함수로 정리해 로그인·재발급에 적용하고 A5에서도 재사용한다. 현재 Proxy도 `POST /api/user/restore`를 직접 호출하므로 같은 인증 규칙을 함께 적용한다. 이전 `GET /api/user/restore`의 호출자를 확인해 전환하고, 폐기하거나 동일한 서버 인증을 적용해 우회 경로를 닫는다.
-- Proxy는 현재 액세스 쿠키가 **없을 때**만 갱신한다. 쿠키는 남았지만 JWT가 만료된 경우를 별도로 검증한다. `session-state`가 서명과 계정 버전만으로 이미 폐기된 refresh 세션을 활성으로 판단하지 않도록 A3의 세션 상태와 맞춘다.
-- 아래 표는 **권장 오류 처리**다. 같은 탭에서 재발급을 공유하는 동작과 원 요청 1회 재시도를 유지한다. 여러 탭과 Proxy가 겹칠 때 늦은 응답이 최신 쿠키를 지우지 않게 한다.
+- 로그인·재발급·Proxy가 [서버 간 요청과 키 검증](../src/app/api/_lib/authBackend.ts)을 공유한다. `POST /api/user/restore`는 `{ refreshToken }`을 받아 성공 시 `{ accessToken, newRefreshToken }`을 반환한다. 브라우저 JSON에는 `{ success: true }`만 보낸다. 기존 GET 호출자는 없어 폐기했다.
+- Proxy는 기존 경로에서 access 쿠키가 없거나 JWT의 만료 시각이 지났거나 잘못된 경우 갱신한다. 만료 정보는 갱신 시점 판단에만 쓴다. 새 쿠키를 현재 SSR 요청에도 반영한다. 로그인·가입 페이지의 `POST /api/auth/session-state`도 서버 키가 필요하다. refresh가 있으면 [계정 확인](../src/app/api/_lib/sessionAccount.ts)과 저장소의 읽기 전용 `check`를 거친다. refresh가 없을 때만 access로 판단한다.
+- 재발급과 상태 조회의 실패 응답은 `Set-Cookie`를 보내지 않는다. 늦은 응답이 다른 탭의 새 로그인을 지울 수 있기 때문이다. 인증 종료가 확인되면 공개 페이지는 그 SSR 요청에서 인증 쿠키를 제외하고, 관리자 페이지는 로그인으로 이동한다. 브라우저의 기존 쿠키는 만료·새 로그인·명시적 로그아웃까지 남을 수 있다.
 
 | 상황 | 처리 및 검증 |
 |---|---|
 | 보호 API의 401 | 재발급 성공 후 원 요청 1회 재실행. 권한 거부 403과 비공개 404는 재발급 대상에서 제외 |
 | 만료·폐기가 확인된 refresh | 해당 세션 종료. 백그라운드 요청의 `redirectOnAuthFailure: false` 존중 |
 | 탈퇴 대기·비활성 | 계정 정책에 맞게 인증 종료. 탈퇴 의사 확인 흐름 보존 |
-| 저장소·인증 서버 장애 | 5xx 또는 네트워크 오류로 전달. 유효 쿠키 유지, 일괄 로그인 이동 방지 |
-| 동시 회전 충돌 | 최신 세션 보존. 무한 재시도, 중복 쓰기, 늦은 쿠키 삭제 방지 |
+| 저장소·인증 서버 장애 | BFF는 503을 반환한다. 503·네트워크 오류 모두 로그인 이동 없이 호출부에 전달한다. Proxy는 503과 재시도 안내를 표시한다. |
+| 동시 회전 충돌 | 409로 최신 세션을 보존한다. 충돌한 요청은 자동으로 다시 쓰지 않는다. Proxy는 다시 시도할 수 있는 안내를 표시한다. |
 
-**검증** — BFF와 Proxy의 정상 재발급, 같은 출처에서의 HTTP 중계, 키 누락·불일치 시 유효한 refresh로도 회전이 거부되는지 확인한다. 서버 키 오류 시 기존 쿠키를 유지한다. 두 탭 동시 갱신, Proxy와 CSR 경합, 401 재시도 후 재차 401, 갱신 중 로그아웃, 일시 장애 후 복구를 확인한다. 현재 `axiosIntercepotr.test.ts`의 동시 요청은 한 실행 환경만 다룬다.
+**검증** — BFF와 Proxy의 정상 재발급, 같은 출처에서의 HTTP 중계, 키 누락·불일치 시 유효한 refresh로도 회전이 거부되는지 확인한다. 서버 키 오류 시 기존 쿠키를 유지한다. 두 탭 동시 갱신, Proxy와 CSR 경합, 401 재시도 후 재차 401, 갱신 중 로그아웃, 일시 장애 후 복구를 확인한다. 탭 간 동시성은 단일 실행 환경의 Jest 검사와 별도로 브라우저에서 확인한다.
 
 ### A5. 로그아웃과 계정 변경
 
@@ -245,6 +245,10 @@ node_modules/.bin/tsc.cmd -p tsconfig.build.json --noEmit --pretty false
 2. 구현과 검증을 마치면 `검토 대기`, 확인할 부분이 남으면 `부분 완료`, 더 진행할 수 없으면 `차단`으로 표시한다. 미실행 검증과 사유를 적고 사용자의 검토·병합 여부를 추정하지 않는다.
 3. `git diff --check`와 `git status --short --branch`로 문서와 코드 변경, 새 파일, 현재 브랜치를 확인한다. 실행한 명령과 결과가 기록과 일치하는지 대조한다.
 4. **사용자에게 결과를 설명하고 검토를 기다린다.** 무엇이 왜 바뀌었는지 실제 사용자 동작을 기준으로 설명한다. 작업 브랜치, 주요 파일, 검증 결과, 남은 문제, 사용자가 결정할 사항과 다음 작업 ID를 포함한다. 선택이 필요하면 각 선택의 영향과 권장안을 제시한다. 다음 작업은 사용자가 별도로 지정할 때 시작한다.
+5. **최종 답변의 마지막에 ‘기존 코드와 변경한 코드 비교’ 절을 작성한다.** 사용자가 따로 요청하지 않아도 작업 시작 시점의 코드와 실제 변경 내용을 대조해 주요 기능별로 자세히 설명한다. 시작 전에 이미 있던 미커밋 변경은 이번 작업과 구분한다.
+   - 관련 파일과 함수명을 밝히고, 핵심 조건문이나 호출부를 짧게 발췌해 변경 전후를 나란히 보여 준다. 새로 추가하거나 삭제한 경로는 이전에 누가 그 역할을 했는지, 변경 후에는 어떻게 처리하는지 설명한다.
+   - 같은 사용자 행동을 기준으로 기존 실행 순서와 결과, 변경 이유, 새 실행 순서와 결과를 설명한다. 오류나 동시 요청 처리가 달라졌다면 구체적인 사례로 응답 상태, 쿠키, 재시도, 화면 이동의 차이를 짚는다.
+   - 기존부터 유지한 동작과 이번에 달라진 동작을 구분하고, 관련 테스트에서 확인한 결과와 남은 한계를 연결해 설명한다. 코드 변경이 없는 QA는 검증한 기존 동작과 발견한 문제를 비교해 설명한다.
 
 ## 작업 이력
 
@@ -292,3 +296,12 @@ node_modules/.bin/tsc.cmd -p tsconfig.build.json --noEmit --pretty false
 - `node_modules/.bin/jest.cmd --runInBand --silent sessionStore.test authCookies.test authLogin.test loginBackend.test kakaoLogin.test signin.test logout.test axiosIntercepotr.test src/libs/server/auth.test` 10개 스위트 68개 통과. 12개 동시 회전 중 1개 성공, 연속 회전 후 지연 요청, 재사용·만료·폐기·다른 기기 독립성, 저장소 장애와 복구를 확인했다. 배포용 TypeScript 검사, 변경 파일 ESLint, `git diff --check` 통과.
 - `npm.cmd test -- --runInBand --silent` 전체 41개 스위트 중 35개 통과, 테스트 226개 통과·14개 실패. 실패한 `productDetail.test.tsx`, `BoardDetail.test.tsx`, `uploadImage.test.tsx`, `Boards.test.tsx`, `timeForToday.test.ts`, `src/app/api/test.ts`를 기준 커밋에서 별도 실행해 동일한 6개 스위트·14개 실패를 재현했다. 마지막 파일에는 테스트가 없다. A3에서 해당 파일은 변경하지 않았다.
 - 다음은 A4다. HTTP 중계·서버 키 적용, `session-state`의 저장소 조회, 409·503 이후 클라이언트 로그인 이동과 Proxy 화면 처리는 남아 있다. 실제 브라우저 다중 탭·운영 DB·Express는 해당 환경에서, 외부 저장소와 복수 인스턴스는 A7에서, 전체 빌드는 통합 QA에서 확인한다.
+
+### 2026-12-29 · A4 재발급 경로와 실패 처리 · 검토 대기
+
+- `feat/a4-token-refresh` · 기준 `ca347df`. [재발급 BFF](../src/app/api/auth/restore/route.ts)와 [Proxy](../src/proxy.ts)가 [같은 HTTP 요청](../src/app/api/_lib/restoreSession.ts)을 보낸다. [백엔드](../src/app/api/user/restore/route.ts)가 서버 키를 먼저 확인한 뒤 계정 상태·버전을 검증하고 A3 규칙으로 회전한다. 계약과 쿠키 처리 기준은 [A4 지시서](#a4-재발급-경로와-실패-처리)에 반영했다.
+- [인터셉터](../src/libs/client/axiosIntercepotr.ts)는 같은 탭의 401을 한 번의 갱신으로 처리하고 성공한 경우에만 원 요청을 한 번 재실행한다. 갱신 중 [로그아웃](../src/libs/client/logout.ts)을 시작하면 같은 탭의 재실행을 중단한다. Web Locks 지원 환경에서는 다른 탭의 진행 중인 CSR 갱신까지 기다려 로그아웃 쿠키를 마지막에 쓴다. 미지원 환경에서는 같은 탭에만 적용된다. Proxy의 응답 순서는 브라우저 잠금 대상에서 제외된다.
+- `NEXT_PUBLIC_API_URL=https://service.example.test`로 `node_modules/.bin/jest.cmd --runInBand --silent sessionStore.test authCookies.test authLogin.test loginBackend.test kakaoLogin.test signin.test logout.test axiosIntercepotr.test src/libs/server/auth.test` 실행. 10개 스위트 95개 통과. 배포용 TypeScript와 변경 테스트 타입 검사, `git diff --check` 통과. 변경 파일 ESLint 오류 0건, 인증 종료 시 로그인 페이지를 새로 여는 `window.location.assign` 경고 1건.
+- 계정 조회를 대체한 로컬 HTTP 서버에 실제 핸들러와 Proxy를 연결했다. 같은 출처의 헤드리스 Chrome 두 탭 및 Proxy·CSR 경합에서 각각 200·409 한 건씩, 지연된 409 이후 최신 쿠키 유지, 503 후 정상 복구, 같은 탭과 다른 탭의 갱신 중 로그아웃 후 쿠키가 남지 않음을 확인했다.
+- `npm.cmd test -- --runInBand --silent` 전체 41개 스위트 중 35개 통과, 테스트 253개 통과·14개 실패. `productDetail.test.tsx`, `BoardDetail.test.tsx`, `uploadImage.test.tsx`, `Boards.test.tsx`, `timeForToday.test.ts`, `src/app/api/test.ts`를 기준 커밋에서 별도 실행해 동일한 실패를 재현했다. 마지막 파일은 테스트가 없다.
+- 다음은 A5다. 로그아웃 서버 간 HTTP 전환, 기존 access의 즉시 폐기 여부와 비밀번호 변경 후 현재 기기 유지 여부를 다룬다. 실계정·운영 DB·별도 Express와 배포 환경의 쿠키 전송은 로컬 대체 환경에서 검증할 수 없어 남겨 두었다. 복수 인스턴스는 A7에서, 전체 빌드는 통합 QA에서 확인한다.

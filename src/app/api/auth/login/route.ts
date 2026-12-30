@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { postAuthBackend } from '@app/api/_lib/authBackend';
 import { writeAuthCookies } from '@app/api/_lib/authCookies';
 import { setDeletionDecisionCookie } from '@app/api/_lib/deletionDecisionCookie';
 import {
@@ -28,22 +29,8 @@ export async function POST(request: Request) {
     );
   }
 
-  const backend = process.env.EXPRESS_BACKEND_URL;
-  const secret = process.env.AUTH_BFF_SECRET;
-  if (!backend || !secret) return unavailable();
-
   try {
-    const response = await fetch(new URL('/api/authlogin', backend), {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${secret}`
-      },
-      body: JSON.stringify(input.data),
-      cache: 'no-store',
-      redirect: 'error',
-      signal: AbortSignal.timeout(10_000)
-    });
+    const response = await postAuthBackend('/api/authlogin', input.data);
     const data = await response.json();
 
     if (response.status === 200) {

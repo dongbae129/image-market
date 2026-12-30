@@ -299,6 +299,11 @@ test('continues rotating an existing external refresh cookie with Express', asyn
     new URL('/api/user/restore', expressOrigin),
     expect.objectContaining({
       method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + bffSecret
+      },
+      redirect: 'error',
       body: '{"refreshToken":"previous-token"}'
     })
   );

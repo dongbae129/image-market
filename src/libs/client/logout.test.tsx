@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react';
-import axios from 'axios';
+import axios, { AxiosError } from 'axios';
+import { privateApi } from './axiosIntercepotr';
 import type { ReactNode } from 'react';
 import useLogout from './logout';
 
@@ -9,6 +10,70 @@ const mockRefresh = jest.fn();
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: mockRefresh })
 }));
+
+beforeEach(() => {
+  mockRefresh.mockClear();
+});
+
+test.each([true, false])(
+  'logout finishes after an in-flight refresh (success %s) without replaying a write',
+  async (success) => {
+    const client = new QueryClient();
+    const { result, unmount } = renderHook(() => useLogout(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      )
+    });
+    const events: string[] = [];
+    let started!: () => void;
+    let release!: () => void;
+    const refreshing = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const response = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const post = jest.spyOn(axios, 'post').mockImplementation(async (url) => {
+      if (url === '/api/auth/restore') {
+        started();
+        await response;
+        events.push('restore response');
+        if (!success) throw Error('offline');
+      } else events.push(url);
+      return { data: { success: true } };
+    });
+    const adapter = privateApi.defaults.adapter;
+    privateApi.defaults.adapter = async (config) => {
+      events.push('write');
+      throw new AxiosError('Unauthorized', undefined, config, undefined, {
+        status: 401,
+        statusText: '',
+        data: null,
+        config,
+        headers: {}
+      });
+    };
+    try {
+      const edit = privateApi.post('/edit').catch(() => undefined);
+      await refreshing;
+      await act(async () => {
+        const pending = result.current();
+        release();
+        await Promise.all([pending, edit]);
+      });
+      expect(events).toEqual([
+        'write',
+        'restore response',
+        '/api/auth/logout?type=local'
+      ]);
+    } finally {
+      post.mockRestore();
+      privateApi.defaults.adapter = adapter;
+      unmount();
+      client.clear();
+    }
+  }
+);
 
 test('clears the previous account and owner-only profile data on logout', async () => {
   const post = jest.spyOn(axios, 'post').mockResolvedValue({

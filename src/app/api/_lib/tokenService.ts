@@ -40,11 +40,11 @@ export type RotationResult =
   | { status: 'rotated'; tokens: { accessToken: string; refreshToken: string } }
   | { status: Exclude<RotationState, 'rotated'> | 'unavailable' };
 
-export async function rotateRefreshSession(
+export function refreshSessionFromClaims(
   userId: string,
   sessionVersion: number,
   { familyId, jti, exp }: RefreshClaims
-): Promise<RotationResult> {
+) {
   if (
     typeof familyId !== 'string' ||
     !familyId ||
@@ -53,15 +53,26 @@ export async function rotateRefreshSession(
     typeof exp !== 'number' ||
     !Number.isSafeInteger(exp)
   )
-    return { status: 'invalid' };
+    return null;
+  return { userId, sessionVersion, familyId, jti, exp };
+}
+
+export async function rotateRefreshSession(
+  userId: string,
+  sessionVersion: number,
+  claims: RefreshClaims
+): Promise<RotationResult> {
+  const current = refreshSessionFromClaims(userId, sessionVersion, claims);
+  if (!current) return { status: 'invalid' };
 
   try {
     // Sign first so a signing failure cannot consume the current token.
-    const { session, tokens } = issueTokens(userId, sessionVersion, familyId);
-    const status = await sessionStore.rotate(
-      { userId, sessionVersion, familyId, jti, exp },
-      session
+    const { session, tokens } = issueTokens(
+      userId,
+      sessionVersion,
+      current.familyId
     );
+    const status = await sessionStore.rotate(current, session);
     return status === 'rotated' ? { status, tokens } : { status };
   } catch {
     return { status: 'unavailable' };
